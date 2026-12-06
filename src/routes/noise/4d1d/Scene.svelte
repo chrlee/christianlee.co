@@ -48,7 +48,7 @@
   />
 </T.PerspectiveCamera>
 
-<T.Mesh bind:geometry={geometry} rotation={[-Math.PI / 2, 0, 0]}>
+<T.Mesh {geometry} rotation={[-Math.PI / 2, 0, 0]}>
   <T.MeshBasicMaterial
     wireframe={true}
     color={color}

@@ -2,22 +2,22 @@
   "name": "christianlee.co",
   "version": "0.1.0",
   "devDependencies": {
-    "@sveltejs/adapter-static": "^3.0.10",
-    "@sveltejs/kit": "^2.69.2",
-    "@sveltejs/vite-plugin-svelte": "^7.2.0",
-    "@types/three": "^0.185.0",
-    "@typescript-eslint/eslint-plugin": "^8.63.0",
-    "@typescript-eslint/parser": "^8.63.0",
-    "eslint": "^10.6.0",
-    "eslint-config-prettier": "^10.1.8",
-    "eslint-plugin-svelte": "^3.20.0",
-    "prettier": "^3.9.4",
-    "prettier-plugin-svelte": "^4.1.1",
-    "svelte": "^5.56.4",
-    "svelte-check": "^4.7.2",
-    "terser": "^5.48.0",
+    "@sveltejs/adapter-static": "^3.0.11",
+    "@sveltejs/kit": "^2.70.4",
+    "@sveltejs/vite-plugin-svelte": "^7.3.3",
+    "@types/three": "^0.185.4",
+    "@typescript-eslint/eslint-plugin": "^8.74.0",
+    "@typescript-eslint/parser": "^8.74.0",
+    "eslint": "^10.16.0",
+    "eslint-config-prettier": "^10.1.9",
+    "eslint-plugin-svelte": "^3.24.1",
+    "prettier": "^3.10.2",
+    "prettier-plugin-svelte": "^4.2.0",
+    "svelte": "^5.60.2",
+    "svelte-check": "^4.7.9",
+    "terser": "^5.51.4",
     "typescript": "^6.0.3",
-    "vite": "^8.1.3"
+    "vite": "^8.4.1"
   },
   "private": true,
   "scripts": {
@@ -31,8 +31,9 @@
   },
   "type": "module",
   "dependencies": {
-    "@threlte/core": "^8.5.16",
-    "@threlte/extras": "^9.21.0",
+    "@threlte/core": "^8.7.0",
+    "@threlte/extras": "^9.23.1",
     "three": "^0.185.1"
-  }
+  },
+  "packageManager": "pnpm@10.34.9"
 }

@@ -4,9 +4,10 @@
 
   let linearCanvas: HTMLCanvasElement;
   onMount(() => {
-    if(linearCanvas && linearCanvas.getContext("2d")){
+    const linearContext = linearCanvas.getContext("2d");
+    if (linearContext){
       mountCanvas(linearCanvas, true);
-      animate2dLinear(linearCanvas.getContext("2d"));
+      animate2dLinear(linearContext);
     }
   });
 

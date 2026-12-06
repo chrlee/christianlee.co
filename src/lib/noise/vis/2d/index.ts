@@ -32,7 +32,7 @@ export const drawCurve = (
   ctx.stroke();
 }
 
-export const animateLinear = (ctx: CanvasRenderingContext2D, x?: number, y?: number, steps?: number, loops?: number) => {
+export const animateLinear = (ctx: CanvasRenderingContext2D, x = 0, y?: number, steps?: number, loops = 0) => {
   x = x || 0;
   steps = steps || 50;
   const delta = ctx.canvas.width / steps;
@@ -55,7 +55,7 @@ export const animateLinear = (ctx: CanvasRenderingContext2D, x?: number, y?: num
   }
 }
 
-export const animate2dLinear = (ctx: CanvasRenderingContext2D, x?: number, y?: number, loops?: number) => {
+export const animate2dLinear = (ctx: CanvasRenderingContext2D, x = 0, y?: number, loops = 0) => {
   x = x || (Math.random()*ctx.canvas.width/2) + ctx.canvas.width/4;
   y = y || (Math.random()*ctx.canvas.height/2) + ctx.canvas.height/4;
   loops = loops || 0;
@@ -72,7 +72,7 @@ export const animate2dLinear = (ctx: CanvasRenderingContext2D, x?: number, y?: n
   });
 }
 
-export const animateCubic = (ctx: CanvasRenderingContext2D, x?: number, y?: number, steps?: number, loops?: number) => {
+export const animateCubic = (ctx: CanvasRenderingContext2D, x = 0, y?: number, steps?: number, loops = 0) => {
   x = x || 0;
   steps = steps || 50;
   const delta = ctx.canvas.width / steps;

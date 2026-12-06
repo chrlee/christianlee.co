@@ -35,11 +35,11 @@
  */
 
 // This is the new and improved, C(2) continuous interpolant
-function fade(t) {
+function fade(t: number) {
 	return ( t * t * t * ( t * ( t * 6 - 15 ) + 10 ) );
 }
 
-function lerp(t, a, b) {
+function lerp(t: number, a: number, b: number) {
 	return ((a) + (t)*((b)-(a)));
 }
 
@@ -107,28 +107,28 @@ const perm = [151,160,137,91,90,15,
  * 4D noise needs rescaling with 0.87
  */
 
-function grad1( hash, x ) {
+function grad1(hash: number, x: number) {
     let h = hash & 15;
     let grad = 1.0 + (h & 7);  // Gradient value 1.0, 2.0, ..., 8.0
     if (h&8) grad = -grad;         // and a random sign for the gradient
     return ( grad * x );           // Multiply the gradient with the distance
 }
 
-function grad2(  hash,  x,  y ) {
+function grad2(hash: number, x: number, y: number) {
     let h = hash & 7;      // Convert low 3 bits of hash code
     let u = h<4 ? x : y;  // into 8 simple gradient directions,
     let v = h<4 ? y : x;  // and compute the dot product with (x,y).
     return ((h&1)? -u : u) + ((h&2)? -2.0*v : 2.0*v);
 }
 
-function grad3(  hash,  x,  y ,  z ) {
+function grad3(hash: number, x: number, y: number, z: number) {
     let h = hash & 15;     // Convert low 4 bits of hash code into 12 simple
     let u = h<8 ? x : y; // gradient directions, and compute dot product.
     let v = h<4 ? y : h==12||h==14 ? x : z; // Fix repeats at h = 12 to 15
     return ((h&1)? -u : u) + ((h&2)? -v : v);
 }
 
-function grad4(  hash,  x,  y,  z,  t ) {
+function grad4(hash: number, x: number, y: number, z: number, t: number) {
     let h = hash & 31;      // Convert low 5 bits of hash code into 32 simple
     let u = h<24 ? x : y; // gradient directions, and compute dot product.
     let v = h<16 ? y : z;
@@ -139,7 +139,7 @@ function grad4(  hash,  x,  y,  z,  t ) {
 //---------------------------------------------------------------------
 /** 1D float Perlin noise, SL "noise()"
  */
-export function noise1(  x )
+export function noise1(x: number)
 {
     let ix0, ix1;
     let fx0, fx1;
@@ -161,7 +161,7 @@ export function noise1(  x )
 //---------------------------------------------------------------------
 /** 1D float Perlin periodic noise, SL "pnoise()"
  */
-export function pnoise1(  x,  px )
+export function pnoise1(x: number, px: number)
 {
     let ix0, ix1;
     let fx0, fx1;
@@ -184,7 +184,7 @@ export function pnoise1(  x,  px )
 //---------------------------------------------------------------------
 /** 2D float Perlin noise.
  */
-export function noise2( x, y )
+export function noise2(x: number, y: number)
 {
     let ix0, iy0, ix1, iy1;
     let fx0, fy0, fx1, fy1;
@@ -218,7 +218,7 @@ export function noise2( x, y )
 //---------------------------------------------------------------------
 /** 2D float Perlin periodic noise.
  */
-export function pnoise2(  x,  y,  px,  py )
+export function pnoise2(x: number, y: number, px: number, py: number)
 {
     let ix0, iy0, ix1, iy1;
     let fx0, fy0, fx1, fy1;
@@ -253,7 +253,7 @@ export function pnoise2(  x,  y,  px,  py )
 //---------------------------------------------------------------------
 /** 3D float Perlin noise.
  */
-export function noise3(  x,  y,  z )
+export function noise3(x: number, y: number, z: number)
 {
     let ix0, iy0, ix1, iy1, iz0, iz1;
     let fx0, fy0, fz0, fx1, fy1, fz1;
@@ -306,7 +306,7 @@ export function noise3(  x,  y,  z )
 //---------------------------------------------------------------------
 /** 3D float Perlin periodic noise.
  */
-export function pnoise3(  x,  y,  z,  px,  py,  pz )
+export function pnoise3(x: number, y: number, z: number, px: number, py: number, pz: number)
 {
     let ix0, iy0, ix1, iy1, iz0, iz1;
     let fx0, fy0, fz0, fx1, fy1, fz1;
@@ -361,7 +361,7 @@ export function pnoise3(  x,  y,  z,  px,  py,  pz )
 /** 4D float Perlin noise.
  */
 
-export function noise4(  x,  y,  z,  w )
+export function noise4(x: number, y: number, z: number, w: number)
 {
     let ix0, iy0, iz0, iw0, ix1, iy1, iz1, iw1;
     let fx0, fy0, fz0, fw0, fx1, fy1, fz1, fw1;
@@ -445,8 +445,7 @@ export function noise4(  x,  y,  z,  w )
 /** 4D float Perlin periodic noise.
  */
 
-export function pnoise4(  x,  y,  z,  w,
-                             px,  py,  pz,  pw )
+export function pnoise4(x: number, y: number, z: number, w: number, px: number, py: number, pz: number, pw: number)
 {
     let ix0, iy0, iz0, iw0, ix1, iy1, iz1, iw1;
     let fx0, fy0, fz0, fw0, fx1, fy1, fz1, fw1;
@@ -526,22 +525,15 @@ export function pnoise4(  x,  y,  z,  w,
     return scale(0.87 * ( lerp( s, n0, n1 ) ));
 }
 
-function scale(n) {
+function scale(n: number) {
 	return (1 + n) / 2;
 }
 
-export default function noise(x, y, z, w) {
-
-	switch(arguments.length) {
-		case 1:
-		  return noise1(x); //todo: move these to perlin functions
-		case 2:
-		  return noise2(x, y); //todo: move these to perlin functions
-		case 3:
-		  return noise3(x, y, z);
-	  case 4:
-		return noise4(x, y, z, w);
-	}
+export default function noise(...coordinates: [number] | [number, number] | [number, number, number] | [number, number, number, number]) {
+  switch (coordinates.length) {
+    case 1: return noise1(...coordinates);
+    case 2: return noise2(...coordinates);
+    case 3: return noise3(...coordinates);
+    case 4: return noise4(...coordinates);
+  }
 }
-
-//---------------------------------------------------------------------

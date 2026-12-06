@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { Group } from 'three'
+  import { Group, type Mesh, type Material } from 'three'
   import { T } from '@threlte/core'
   import { useGltf } from '@threlte/extras'
   import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js'
@@ -9,11 +9,9 @@
 
   type GLTFResult = {
     nodes: {
-      star1_Mat_0: {
-        geometry: any
-      }
+      star1_Mat_0: Mesh
     },
-    materials: Record<string, any>
+    materials: Record<string, Material>
   }
 
   // Configure DRACOLoader
@@ -21,7 +19,7 @@
   dracoLoader.setDecoderPath('https://www.gstatic.com/draco/versioned/decoders/1.5.6/')
 
   const gltf = useGltf<GLTFResult>('/star-transformed.glb', {
-    dracoLoader: dracoLoader as any
+    dracoLoader
   })
   
   let component: any

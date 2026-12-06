@@ -39,7 +39,6 @@
   for (let i = 0; i < vertices.length; i += 3) {
     const x = vertices[i]
     const y = vertices[i + 1]
-    // @ts-ignore
     vertices[i + 2] = noise(x / 3, y / 3)*6
   }
 </script>

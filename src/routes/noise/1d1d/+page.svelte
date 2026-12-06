@@ -5,13 +5,15 @@
   let linearCanvas: HTMLCanvasElement;
   let cubicCanvas: HTMLCanvasElement;
   onMount(() => {
-    if(linearCanvas && linearCanvas.getContext("2d")){
+    const linearContext = linearCanvas.getContext("2d");
+    if (linearContext){
       mountCanvas(linearCanvas);
-      animateLinear(linearCanvas.getContext("2d"));
+      animateLinear(linearContext);
     }
-    if(cubicCanvas && cubicCanvas.getContext("2d")){
+    const cubicContext = cubicCanvas.getContext("2d");
+    if (cubicContext){
       mountCanvas(cubicCanvas);
-      animateCubic(cubicCanvas.getContext("2d"));
+      animateCubic(cubicContext);
     }
   });
 

@@ -27,13 +27,14 @@
     return new Vector3(x, y, z);
   }
 
-  useTask((state, delta) => {
+  useTask((delta) => {
     // every frame we:
     // increase the dash offset
     dashOffset += delta / 2
     // transition between two colors
     color.lerpColors(orange, purple, Math.sin(dashOffset * 2) / 2 + 0.5); 
-    positions[i++] = getPoint()
+    positions[i] = getPoint();
+    i = (i + 1) % maxPoints;
   })  
 </script>
 
