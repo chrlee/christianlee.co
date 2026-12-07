@@ -12,12 +12,13 @@
 
 <section class="intro-section">
     <div class="container">
-    <div class="intro-content">
-        <div class="intro-text">
-            <slot name="text" />
-        </div>
-        <div class="intro-image-container">
-            <slot name="image" />
+        <div class="intro-content">
+            <div class="intro-text">
+                <slot name="text" />
+            </div>
+            <div class="intro-image-container">
+                <slot name="image" />
+            </div>
         </div>
     </div>
 </section>
@@ -46,8 +47,11 @@
 
     .intro-image-container {
         flex: 1;
+        max-width: 100%;
         position: relative;
-        padding: 1rem 0;
+        padding: 1.5rem;
+        background: rgba(244,241,234,.8);
+        border-radius: 4px;
     }
 
     :global(.intro-image) {
@@ -61,6 +65,7 @@
 
     .section-title {
         text-align: center;
+        margin: 2.5rem 0 1.25rem;
         font-size: 2rem;
     }
 
@@ -83,14 +88,14 @@
     }
 
     :global(a:focus-visible) {
-        outline: 2px solid #00E;
+        outline: 2px solid #ebcf9e;
         outline-offset: 4px;
         border-radius: 2px;
     }
 
     @supports not selector(:focus-visible) {
         :global(a:focus) {
-        outline: 2px solid #00E;
+        outline: 2px solid #ebcf9e;
         outline-offset: 4px;
         border-radius: 2px;
         }

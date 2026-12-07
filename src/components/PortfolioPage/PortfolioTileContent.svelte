@@ -9,7 +9,7 @@
   export let imageBackground: string;
 </script>
 
-<div class="imageWrapper" style="--aspect-ratio: {aspectRatio}; background-color: {imageBackground};">
+<div class="imageWrapper" style="--aspect-ratio: {aspectRatio}; background-color: {imageBackground === 'transparent' ? 'rgba(244,241,234,.77)' : imageBackground};">
   <img
     src={imageUrl}
     {alt}
@@ -65,8 +65,8 @@
   p {
     margin: 0 0 0.75rem 0;
     font-family: NebulaSansLight, Helvetica, sans-serif;
-    font-size: 0.9rem;
-    opacity: 0.8;
+    font-size: 1rem;
+    color: #d5d2cb;
     flex-grow: 1;
   }
 
@@ -83,5 +83,9 @@
     padding: 0.25rem 0.5rem;
     border-radius: 3px;
     color: #555;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    img { transition: none; }
+    :global(.tile:hover) img { transform: none; }
   }
 </style>

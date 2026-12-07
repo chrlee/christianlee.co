@@ -1,131 +1,34 @@
 <script lang="ts">
-	import Head from '../components/Head.svelte';
-	import Header from '../components/Header.svelte';
-	import Footer from '../components/Footer.svelte';
-	import { page } from '$app/state';
-	import { darkTheme } from '$lib/stores/theme';
+  import { page } from '$app/stores';
+  import { onMount } from 'svelte';
+  import '../shell.css';
 
-	import { afterNavigate } from '$app/navigation';
-
-	const darkThemeRoutes = ['noise'];
-	
-		let currentPath = page.url.pathname.replace('/', '');
-	
-
-	afterNavigate(() => {
-		currentPath = page.url.pathname.replace('/', '');
-		const shouldBeDark = darkThemeRoutes.some(route => 
-			currentPath.startsWith(`${route}`)
-		);
-
-		if (typeof document !== 'undefined') {
-			if (shouldBeDark) {
-				document.documentElement.classList.add('dark');
-				
-			} else {
-				document.documentElement.classList.remove('dark');
-}
-		}
-		$darkTheme = shouldBeDark;
-	});
+  $: inWork = $page.url.pathname.startsWith('/portfolio/');
+  onMount(() => { void import('$lib/art/study'); });
 </script>
-<Head title={currentPath || 'home'} description={currentPath || 'home'}/>
 
-<div class="pageWrapper">
-  <div class="pageContent">
-    <Header currentPath={currentPath}/>
-    {#key currentPath}
-      <main class="pageMain">
-        <slot />
-      </main>
-    {/key}
-    <Footer />
-  </div>
+<div class="site" class:in-work={inWork}>
+  <header class="site-name"><h1><a href="/" aria-label="christian lee, artwork">christian lee</a></h1></header>
+  <main aria-label={inWork ? 'Professional work' : 'Artwork'}>
+    <div id="field" tabindex={inWork ? -1 : 0} inert={inWork} role="group" aria-label="Shear, an interactive particle artwork by christian lee. Move to change the medium. Drag to scatter grains. Tilt your phone to steer. If motion access is required, tap the artwork to enable it. Use arrow keys to brush and Space to pause or resume.">
+      <canvas aria-label="A cloud of loose grains drifts across a dark field."></canvas>
+    </div>
+    <span id="hint" role="status"></span>
+    <div class:work-content={inWork}>
+      <slot />
+    </div>
+  </main>
+  <nav class="site-links" aria-label="Professional links">
+    <a href="https://linkedin.com/in/cjle" aria-label="christian lee on LinkedIn" title="LinkedIn">
+      <svg width="16" height="16" viewBox="8 8 56 56" fill="currentColor" aria-hidden="true"><path d="M62,62 L51.315625,62 L51.315625,43.8021149 C51.315625,38.8127542 49.4197917,36.0245323 45.4707031,36.0245323 C41.1746094,36.0245323 38.9300781,38.9261103 38.9300781,43.8021149 L38.9300781,62 L28.6333333,62 L28.6333333,27.3333333 L38.9300781,27.3333333 L38.9300781,32.0029283 C38.9300781,32.0029283 42.0260417,26.2742151 49.3825521,26.2742151 C56.7356771,26.2742151 62,30.7644705 62,40.051212 L62,62 Z M16.349349,22.7940133 C12.8420573,22.7940133 10,19.9296567 10,16.3970067 C10,12.8643566 12.8420573,10 16.349349,10 C19.8566406,10 22.6970052,12.8643566 22.6970052,16.3970067 C22.6970052,19.9296567 19.8566406,22.7940133 16.349349,22.7940133 Z M11.0325521,62 L21.769401,62 L21.769401,27.3333333 L11.0325521,27.3333333 L11.0325521,62 Z"/></svg>
+    </a>
+    <a id="open-work" href={inWork ? '/' : '/portfolio/'} class:active={inWork}
+      aria-label={inWork ? 'Return to artwork' : 'Professional work'}
+      title={inWork ? 'Return to artwork' : 'Professional work'}>
+      <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <rect x="2.75" y="7" width="18.5" height="13.5" rx="2"/>
+        <path d="M8.5 7V5.6c0-1 .8-1.8 1.8-1.8h3.4c1 0 1.8.8 1.8 1.8V7M3 12.2c5.4 2.1 12.6 2.1 18 0M12 12.9v2.3"/>
+      </svg>
+    </a>
+  </nav>
 </div>
-
-<style>
-	@import '../reset.css';
-
-  @font-face {
-    font-family: NebulaSansLight;
-    src: url('../fonts/NebulaSans-Light.woff2');
-  }
-
-  @font-face {
-    font-family: NebulaSansRegular;
-    src: url('../fonts/NebulaSans-Medium.woff2');
-  }
-
-  @font-face {
-    font-family: NebulaSansBold;
-    src: url('../fonts/NebulaSans-Semibold.woff2');
-  }
-
-  /* Theme variables */
-  :global(:root) {
-    --background-color: #F9F9F9;
-    --text-color: #222;
-    --link-hover-color: #00E;
-  }
-
-  :global(html.dark) {
-    --background-color: #121212;
-    --text-color: #E0E0E0;
-    --link-hover-color: #88F;
-  }
-
-	:global(html) {
-    height: 100%;
-		width: 100%;
-    scrollbar-gutter: stable;
-	}
-
-	:global(body) {
-		font-family: NebulaSansLight, Helvetica, sans-serif;
-		color: var(--text-color);
-		background-color: var(--background-color);
-    width: 100%;
-		min-height: 100%; 
-		line-height: 1.4;
-		font-size: medium;
-    margin: 0;
-	}
-
-  :global(h1) {
-    font-family: NebulaSansRegular, Helvetica, sans-serif;
-    letter-spacing: 0.1rem;
-  }
-
-  :global(h2) {
-    font-family: NebulaSansLight, Helvetica, sans-serif;
-    letter-spacing: 0.1rem;
-  }
-
-  :global(a) {
-		color: var(--text-color);
-    &:hover {
-     color: var(--link-hover-color);
-    }
-	}
-  
-	main {
-		flex-grow: 1;
-    height: max-content;
-	}
-
-	.pageWrapper {
-    display: flex;
-    flex-direction: column;
-    min-height: 100vh;
-	}
-
-  .pageContent {
-    flex: 1;
-    display: flex;
-    flex-direction: column;
-    margin: 0 auto;
-    padding: 0 1rem;
-    max-width: 1024px;
-    width: 100%;
-  }
-</style>

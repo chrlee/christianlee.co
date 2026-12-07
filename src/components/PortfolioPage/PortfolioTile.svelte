@@ -47,19 +47,21 @@
 <style>
   .tile {
     display: block;
-    background-color: white;
+    background: linear-gradient(145deg, rgba(39,39,40,.76), rgba(20,20,22,.82));
+    -webkit-backdrop-filter: blur(5px);
+    backdrop-filter: blur(5px);
     border-radius: 4px;
     overflow: hidden;
     text-decoration: none;
-    color: #222;
+    color: #eeeae3;
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
-    border: 1px solid #e0e0e0;
+    border: 1px solid rgba(255,255,255,.16);
     transition: transform 0.3s ease, box-shadow 0.3s ease;
     height: 100%;
   }
 
   .tile:hover {
-    transform: translateY(-4px);
+    transform: translateY(-2px);
     box-shadow: 0 6px 12px rgba(0, 0, 0, 0.12);
   }
 
@@ -73,24 +75,28 @@
   }
 
   .tile-link:focus-visible {
-    outline: 2px solid #00E;
+    outline: 2px solid #ebcf9e;
     outline-offset: -2px;
     border-radius: 4px;
   }
 
   .tile-link:focus-visible :global(.content) {
-    background-color: rgba(0, 0, 238, 0.05);
+    background-color: rgba(255,255,255,.06);
   }
 
   @supports not selector(:focus-visible) {
     .tile-link:focus {
-      outline: 2px solid #00E;
+      outline: 2px solid #ebcf9e;
       outline-offset: -2px;
       border-radius: 4px;
     }
 
     .tile-link:focus :global(.content) {
-      background-color: rgba(0, 0, 238, 0.05);
+      background-color: rgba(255,255,255,.06);
     }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .tile { transition: none; }
+    .tile:hover { transform: none; }
   }
 </style>

@@ -4,17 +4,7 @@
   import AmazonAdsLogo from "$lib/assets/logos/AmazonAdsWhite.webp";
   import AmazonBpLogo from "$lib/assets/logos/AmazonBpWhite.webp";
   import type { Project } from "$lib/types";
-  import PortfolioPage from "../../../components/PortfolioPage/PortfolioPage.svelte";
-  import { onMount, onDestroy } from 'svelte';
-  import { subHeader } from "$lib/stores/subHeader";
-
-    onMount(() => {
-        $subHeader = "Amazon";
-    });
-
-    onDestroy(() => {
-        $subHeader = '';
-    });
+  import PortfolioPage from "../../../../components/PortfolioPage/PortfolioPage.svelte";
 
   const projects: Project[] = [
       {
