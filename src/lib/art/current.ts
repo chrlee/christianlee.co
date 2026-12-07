@@ -57,7 +57,7 @@ export class ParticleCurrent {
       spread:-.266*(x-.77)*bank/.023-.178*(x-.39)*pocket/.011};
   }
 
-  emit(i: number, x: number) {
+  emit(i: number, x: number, direction = 1) {
     const shape = this.channel(x);
     const lane = Math.sqrt(-2*Math.log(Math.max(.0001,this.random()))) * Math.cos(6.283185*this.random());
     const s = this.random();
@@ -67,7 +67,7 @@ export class ParticleCurrent {
     this.inertia[i] = .65 + .82*s;
     this.x[i] = x;
     this.y[i] = shape.center + lane*shape.width;
-    this.vx[i] = .029 / this.inertia[i];
+    this.vx[i] = direction * .029 / this.inertia[i];
     this.vy[i] = this.vx[i]*(shape.slope+shape.spread*lane);
   }
 
@@ -82,7 +82,7 @@ export class ParticleCurrent {
     this.impulse = paint + 1.22*film + .65*stone + 1.1*graphite + 1.2*ink;
   }
 
-  step(dt: number) {
+  step(dt: number, gravityX = 0, gravityY = 0) {
     this.time += dt;
     for (let i=0; i<this.count; i++) {
       const x=this.x[i], y=this.y[i], lane=this.lane[i];
@@ -93,11 +93,12 @@ export class ParticleCurrent {
       const vx = this.currentSpeed*(.031+.007*phase+.007*swirl) / this.inertia[i];
       const vy = vx*(p.slope+p.spread*lane)+.024*swirl*phase;
       const drag = this.viscousDrag / this.inertia[i];
-      this.vx[i] += dt*drag*(vx-this.vx[i]);
-      this.vy[i] += dt*(drag*(vy-this.vy[i])+.43*(lane*p.width-off)+this.settling*this.size[i]/3+this.diffusion*(2*this.seed[i]-1)*swirl);
+      this.vx[i] += dt*(drag*(vx-this.vx[i]) + gravityX);
+      this.vy[i] += dt*(drag*(vy-this.vy[i])+.43*(lane*p.width-off)+this.settling*this.size[i]/3+this.diffusion*(2*this.seed[i]-1)*swirl + gravityY);
       this.x[i] += this.vx[i]*dt;
       this.y[i] += this.vy[i]*dt;
-      if (this.x[i]>1.13 || this.x[i]<-.155) this.emit(i, -.12-.026*this.random());
+      if (this.x[i]>1.13) this.emit(i, -.12-.026*this.random());
+      else if (this.x[i]<-.155) this.emit(i, 1.10+.026*this.random(), -1);
     }
   }
 

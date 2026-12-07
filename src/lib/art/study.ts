@@ -11,8 +11,11 @@ const clamp = (n: number) => Math.max(-1, Math.min(1, n));
 let x = 0, y = 0, targetX = 0, targetY = 0;
 let paused = reduced.matches, frame = 0, lastTime: number | null = null, accumulator = 0;
 const tiltSupported = coarse && window.isSecureContext && !!window.DeviceOrientationEvent;
-type TiltOrigin = Point & { angle: number; beta: number; gamma: number };
+type TiltOrigin = { angle: number; pitch: number; roll: number };
 let origin: TiltOrigin | null = null;
+let materialOffset: Point | null = null;
+const gravity = { x: 0, y: 0 };
+const gravityScale = { x: 0, y: 0 };
 let tiltActive = false;
 let motionPermission = 'unknown';
 let tap: (Point & { hadTilt: boolean }) | null = null;
@@ -59,7 +62,10 @@ function render(now: number) {
   flow.setMedium(weights);
   if (!paused) {
     accumulator += dt;
-    while (accumulator >= 1/60) {flow.step(1/60); accumulator -= 1/60;}
+    while (accumulator >= 1/60) {
+      flow.step(1/60, gravity.x * gravityScale.x, gravity.y * gravityScale.y);
+      accumulator -= 1/60;
+    }
   }
   draw(flow,crop,weights);
   if (!paused || x !== targetX || y !== targetY) schedule();
@@ -69,6 +75,10 @@ function resize() {
   const dpr = Math.min(devicePixelRatio || 1, 1.5, 1800/Math.max(w,h));
   canvas.width = Math.round(w*dpr); canvas.height = Math.round(h*dpr);
   crop = [Math.max(.48, Math.min(1,w/h/1.48)), Math.max(.70,Math.min(1,1.66*h/w))];
+  // At full tilt, accelerate by 22% of the short screen dimension per second squared.
+  const acceleration = .22 * Math.min(w, h);
+  gravityScale.x = acceleration * crop[0] / w;
+  gravityScale.y = acceleration * crop[1] / h;
   const reach = Math.max(30, Math.min(100, Math.min(w,h)*.15));
   radius = {x:reach*crop[0]/w, y:reach*crop[1]/h};
   release();
@@ -84,7 +94,7 @@ setPaused(paused);
 new ResizeObserver(resize).observe(field); resize();
 document.addEventListener('visibilitychange',() => {
   release();
-  origin=null;
+  resetTilt();
   cancelAnimationFrame(frame);frame=0;lastTime=null;schedule();
 });
 function aim(a: number,b: number) {targetX=clamp(a);targetY=clamp(b);schedule();}
@@ -109,7 +119,7 @@ field.addEventListener('pointermove',e=>{
 field.addEventListener('pointerdown',e=>{
   if(field.inert || e.isPrimary===false || (e.button!==undefined && e.button!==0)) return;
   const hadTilt=tiltActive;
-  origin=null;
+  materialOffset=null;
   release();
   pointerId=e.pointerId;
   if(tiltSupported && e.pointerType==='touch') tap={x:e.clientX,y:e.clientY,hadTilt};
@@ -134,7 +144,7 @@ window.addEventListener('blur',release);
 new MutationObserver(()=>{
   if(pointerId!==null && field.hasPointerCapture(pointerId)) field.releasePointerCapture(pointerId);
   release();
-  origin=null;
+  resetTilt();
   // Keep the current material when switching from the artwork to a work page.
   if(field.inert) { targetX=x; targetY=y; }
 }).observe(field, {attributes:true, attributeFilter:['inert']});
@@ -155,29 +165,49 @@ field.addEventListener('keydown',e=>{
     if(!paused) flow.brush(from,world(targetX,targetY),radius,1.2);
   }
 });
+function resetTilt() {
+  origin = null;
+  materialOffset = null;
+  gravity.x = gravity.y = 0;
+}
+
 function orient(e: DeviceOrientationEvent) {
-  if(field.inert || document.hidden || pointerId!==null || e.beta === null || e.gamma === null || !Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) return;
+  if(field.inert || document.hidden || e.beta === null || e.gamma === null || !Number.isFinite(e.beta) || !Number.isFinite(e.gamma)) return;
   tiltActive=true;
   motionPermission='granted';
-  const angle=screen.orientation?.angle ?? window.orientation ?? 0;
-  if(!origin || origin.angle!==angle) {
-    origin={beta:e.beta,gamma:e.gamma,x:targetX,y:targetY,angle};
+  const radians = Math.PI / 180;
+  const angle = (screen.orientation?.angle ?? window.orientation ?? 0) * radians;
+  const pitch = e.beta * radians;
+  const roll = e.gamma * radians;
+  if (!origin || origin.angle !== angle) {
+    resetTilt();
+    origin = { angle, pitch, roll };
   }
-  const rad=angle*Math.PI/180;
-  const dx=((e.gamma-origin.gamma+540)%360-180)/30;
-  const dy=((e.beta-origin.beta+540)%360-180)/30;
-  const oldX=targetX, oldY=targetY;
-  aim(origin.x+dx*Math.cos(rad)+dy*Math.sin(rad),origin.y+dy*Math.cos(rad)-dx*Math.sin(rad));
-  if(!paused) {
-    const from=world(oldX,oldY), to=world(targetX,targetY);
-    const localY=flow.channel(from.x).center;
-    flow.brush({x:from.x,y:localY},{x:to.x,y:localY+to.y-from.y},radius,1.4);
+
+  // Project down into the plane of the initial hold, then rotate into screen axes.
+  // A 30-degree tip from neutral gives full pull (2 * sin(30°) = 1).
+  const rollChange = roll - origin.roll;
+  const across = Math.cos(pitch) * Math.sin(rollChange);
+  const down = Math.sin(pitch) * Math.cos(origin.pitch)
+    - Math.cos(pitch) * Math.sin(origin.pitch) * Math.cos(rollChange);
+  const tiltX = 2 * (across * Math.cos(angle) + down * Math.sin(angle));
+  const tiltY = 2 * (down * Math.cos(angle) - across * Math.sin(angle));
+  const strength = Math.hypot(tiltX, tiltY);
+  // Suppress sensor jitter near rest and cap diagonal pull at one gravity unit.
+  const gain = strength > .025 ? Math.min(1, (strength - .025) / .975) / strength : 0;
+  gravity.x = tiltX * gain;
+  gravity.y = tiltY * gain;
+
+  // Dragging owns the material blend while gravity continues to act on every grain.
+  if (pointerId === null) {
+    materialOffset ??= { x: targetX - tiltX, y: targetY - tiltY };
+    aim(materialOffset.x + tiltX, materialOffset.y + tiltY);
   }
 }
 function stopTilt() {
   window.removeEventListener('deviceorientation',orient);
   tiltActive=false;
-  origin=null;
+  resetTilt();
 }
 async function enableTilt() {
   if(motionPermission==='denied' || motionPermission==='pending') return;

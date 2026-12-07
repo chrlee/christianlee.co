@@ -10,7 +10,7 @@
 <div class="site" class:in-work={inWork}>
   <header class="site-name"><h1><a href="/" aria-label="christian lee, artwork">christian lee</a></h1></header>
   <main aria-label={inWork ? 'Professional work' : 'Artwork'}>
-    <div id="field" tabindex={inWork ? -1 : 0} inert={inWork} role="group" aria-label="Shear, an interactive particle artwork by christian lee. Move to change the medium. Drag to scatter grains. Tilt your phone to steer. If motion access is required, tap the artwork to enable it. Use arrow keys to brush and Space to pause or resume.">
+    <div id="field" tabindex={inWork ? -1 : 0} inert={inWork} role="group" aria-label="Shear, an interactive particle artwork by christian lee. Move to change the medium. Drag to scatter grains. Tilt your phone to pull the whole field toward the lowered edge and shift its medium. If motion access is required, tap the artwork to enable it. Use arrow keys to brush and Space to pause or resume.">
       <canvas aria-label="A cloud of loose grains drifts across a dark field."></canvas>
     </div>
     <span id="hint" role="status"></span>

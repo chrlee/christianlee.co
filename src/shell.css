@@ -65,17 +65,11 @@ body:has(.site:not(.in-work)) { overflow: hidden; }
 }
 .work-content p + p { margin-top: .8em; }
 .work-content a { color: inherit; text-underline-offset: .18em; }
-.in-work .site-name::before, .in-work .site-links::before {
+.in-work .site-name::before {
   content: ''; position: fixed; z-index: -1; inset-inline: 0;
   pointer-events: none;
-}
-.in-work .site-name::before {
   top: 0; height: calc(66px + env(safe-area-inset-top));
   background: linear-gradient(to bottom, #0b0b0c 5%, #0b0b0ce6 48%, transparent);
-}
-.in-work .site-links::before {
-  right: 0; left: auto; bottom: 0; width: calc(9rem + env(safe-area-inset-right)); height: calc(5rem + env(safe-area-inset-bottom));
-  background: radial-gradient(ellipse at right bottom, #0b0b0c 20%, #0b0b0cc9 50%, transparent 75%);
 }
 @media (prefers-reduced-motion: no-preference) {
   #field { transition: opacity 240ms ease; }
