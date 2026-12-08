@@ -1,1 +1,1 @@
-<svelte:head><title>Shear — christian lee</title></svelte:head>
+<svelte:head><title>christian lee</title></svelte:head>
