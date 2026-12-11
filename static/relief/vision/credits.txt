@@ -1,0 +1,8 @@
+Relief — christian lee
+
+The characters are rendered from DejaVu Sans Mono Bold.
+https://dejavu-fonts.github.io/
+
+MediaPipe Tasks Vision 0.10.22-rc.20250304 and Google MediaPipe Hand Landmarker
+https://ai.google.dev/edge/mediapipe/solutions/vision/hand_landmarker
+Apache 2.0, see mp-license.txt
