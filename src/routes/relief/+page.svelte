@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { startVision } from '$lib/relief/vision';
+  import { filters, type PlaneState, type Action } from '$lib/relief/planes';
   import type { createSurface } from '$lib/relief/surface';
 
   let canvas: HTMLCanvasElement;
@@ -18,9 +19,20 @@
   let failure = '';
   let status = '';
   let noticeTimer: number;
-  $: hint = camera === 'on'
-    ? tracking ? 'Wave your hand to scatter the letters.' : 'Starting hand tracking…'
-    : touch ? 'Sweep a finger through the letters.' : 'Move your cursor through the letters.';
+  let plane: PlaneState = { count:0, filter:0, full:false, held:0, id:0 };
+  $: byHand = camera === 'on' && tracking;
+  $: hint = camera === 'on' && !tracking ? 'Starting hand tracking…'
+    : plane.full ? (byHand ? 'Pinch to change the filter. Snap again to restore.' : 'Tap to change the filter. Use the arrows to restore.')
+    : plane.held === 2 ? 'Spread to resize. Twist to rotate.'
+    : plane.held ? (byHand ? 'Pinch with your other hand to resize and turn.' : touch ? 'Use two fingers to resize and turn.' : 'Drag a corner to resize and turn.')
+    : plane.count ? (byHand ? 'Pinch inside to move. Snap to fill the screen.' : touch ? 'Drag to move. Tap to change the filter.' : 'Drag a corner to turn. Click inside to change the filter.')
+    : byHand ? 'Wave to scatter. Pinch thumb and index to open a filter.'
+    : touch ? 'Sweep to scatter. Tap to open a filter.' : 'Move to scatter. Click to open a filter.';
+
+  function act(name: Action) {
+    showingHelp = false;
+    surface?.action(name);
+  }
 
   function notify(message: string, duration = 0) {
     clearTimeout(noticeTimer);
@@ -98,10 +110,18 @@
   function keys(event: KeyboardEvent) {
     if (event.key === 'Escape') {
       if (showingHelp) { showingHelp = false; help.focus(); }
+      else if (plane.full) act('expand');
+      else if (plane.count) act('close');
       else if (camera !== 'off') stopCamera();
+      return;
     }
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === '?') showingHelp = !showingHelp;
+    if (showingHelp) return;
+    if (['p','f','x','n','[',']','r'].includes(event.key)) {
+      if (!event.repeat || ['[',']','r'].includes(event.key)) surface?.key(event.key);
+      return;
+    }
     if (event.key === ' ' && event.target instanceof HTMLButtonElement) return;
     if (['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', ' '].includes(event.key)) {
       event.preventDefault();
@@ -116,7 +136,7 @@
       try {
         const { createSurface } = await import('$lib/relief/surface');
         if (disposed) return;
-        const next = await createSurface(canvas, () => interacted = true);
+        const next = await createSurface(canvas, () => interacted = true, nextPlane => plane = nextPlane);
         if (disposed) next.dispose();
         else surface = next;
       } catch {
@@ -149,7 +169,7 @@
 <div class="studio">
   <video bind:this={video} on:resize={() => surface?.reframe()} playsinline muted aria-hidden="true"></video>
   <canvas bind:this={canvas} on:pointerdown={() => showingHelp = false}
-    aria-label="Relief. Move through the characters with the arrow keys. Press space to scatter them, or enable the camera and wave your hands."></canvas>
+    aria-label="Relief. Move through the characters with the arrow keys. Press space to scatter them, P opens a filter plane. Press question mark for controls."></canvas>
 
   <button class="camera" class:running={camera === 'on'} on:click={toggleCamera}
     disabled={!surface || !!failure} aria-pressed={camera === 'on'}>
@@ -163,9 +183,12 @@
   {#if showingHelp}
     <aside id="guide" aria-label="Using relief">
       <h2>relief</h2>
-      <p>Turn on your camera and move one or both hands through the letters. A quick flick sends them flying. Hold still to let the image reform.</p>
-      <p>You can also use a mouse, touch or the arrow keys. Press space for a burst.</p>
-      <p class="note">Video stays on your device. Press Escape to close this guide or stop the camera.</p>
+      <p>Wave to scatter the letters. Pinch thumb and index together in empty space to open a filter.</p>
+      <p>Pinch or close your hand over a plane to move it. Pinch with both hands to resize and turn. Let go to leave it there.</p>
+      <p>For a snap, touch thumb to middle finger, then flick them apart. Repeat to restore. Pinch while expanded to switch filters.</p>
+      <p>Tap a plane to switch filters. Drag it to move, or drag a corner to resize and turn. A fourth plane replaces the oldest one behind the others.</p>
+      <p class="note">P opens a plane, N changes its filter, F expands or restores it, and X closes it. Use [ and ] to resize, R to rotate, and arrow keys to brush.</p>
+      <p class="note">Video stays on this device. Snaps use motion only.</p>
       <a href="/relief/vision/credits.txt" target="_blank" rel="noreferrer">credits</a>
     </aside>
   {/if}
@@ -182,9 +205,48 @@
       </svg>
     </button>
 
-  <div class="notice" role="status" class:quiet={interacted && !status && !failure}>
-    {failure || (showingHelp ? '' : status || (surface ? hint : ''))}
+  <div class="actions" role="group" aria-label="Filter planes" class:active={plane.count}>
+    {#if !plane.full && plane.count<3}
+      <button aria-label="Open a filter plane" title="Open a filter plane (P)" disabled={!surface || !!failure} on:click={() => act('add')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2.5" y="4.5" width="19" height="15" rx="1"/>
+          <path d="M8.5 12h7M12 8.5v7"/>
+        </svg>
+      </button>
+    {/if}
+    {#if plane.count}
+      <button class="switch" aria-label={'Change filter, currently ' + filters[plane.filter]} title="Change filter (N)" on:click={() => act('next')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          {#if plane.filter === 0}
+            <path d="M2 7c7 0 7-4 10-4s3 4 10 4M2 12c7 0 7-4 10-4s3 4 10 4M2 17c7 0 7-4 10-4s3 4 10 4M2 22c7 0 7-4 10-4s3 4 10 4"/>
+          {:else if plane.filter === 1}
+            <path d="M5 5h.1M12 5h.1M19 5h.1M5 12h.1M12 12h.1M19 12h.1M5 19h.1M12 19h.1M19 19h.1" stroke-width="3.8" stroke="#ff8056"/>
+          {:else}
+            <circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/>
+          {/if}
+        </svg>
+        {filters[plane.filter]}
+      </button>
+      <button aria-label={plane.full ? 'Restore plane' : 'Expand plane'} title="Expand or restore (F)" on:click={() => act('expand')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          {#if plane.full}
+            <path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>
+          {:else}
+            <path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/>
+          {/if}
+        </svg>
+      </button>
+      <button aria-label="Close plane" title="Close plane (X)" on:click={() => act('close')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg>
+      </button>
+    {/if}
   </div>
+
+  {#key hint}
+    <div class="notice" role="status" class:raised={plane.count} class:quiet={(interacted || plane.count) && !status && !failure}>
+      {failure || (showingHelp ? '' : status || (surface ? hint : ''))}
+    </div>
+  {/key}
 </div>
 
 <style>
@@ -243,6 +305,26 @@
     filter: drop-shadow(0 1px 4px #000);
   }
   .icon:hover, .icon:focus-visible { opacity: 1; }
+  .actions {
+    position: absolute;
+    bottom: var(--bottom);
+    right: calc(var(--page-gutter) + env(safe-area-inset-right) - 12px);
+    display: flex;
+    align-items: center;
+    filter: drop-shadow(0 1px 4px #0009);
+  }
+  .actions button { min-width: 44px; }
+  .actions .switch { gap: .44rem; padding: 0 .7rem; font-size: .91rem; }
+  .switch svg { width: 1rem; height: 1rem; }
+  .actions.active {
+    right: calc(var(--page-gutter) + env(safe-area-inset-right));
+    background: #0e0f11bb;
+    border: 1px solid #ebe7df38;
+    backdrop-filter: blur(14px);
+    border-radius: 30px;
+  }
+  .actions button:hover { color: #ffab83; }
+  .actions button:focus-visible { border-radius: 24px; }
   .notice {
     position: absolute;
     bottom: calc(var(--bottom) + 22px);
@@ -253,11 +335,16 @@
     pointer-events: none;
     font-size: .93rem; line-height: 1.35;
     letter-spacing: -.018em;
-    transition: opacity .45s ease;
+    color: #e1e0dc;
   }
-  .notice.quiet { transition-delay: 2.3s; opacity: 0; }
+  .notice.quiet { animation: fade 450ms 4s forwards; }
+  @keyframes fade { to { opacity: 0; } }
+  @media(max-width: 68rem) {
+    .notice.raised { bottom: calc(var(--bottom) + 4.6rem); }
+  }
   aside {
     position: absolute;
+    z-index: 2;
     bottom: calc(var(--bottom) + 3.5rem);
     left: calc(var(--page-gutter) + env(safe-area-inset-left));
     width: min(21rem, 100vw - 2 * var(--page-gutter));

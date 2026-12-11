@@ -1,14 +1,17 @@
 import {
-  AdditiveBlending, BufferAttribute, BufferGeometry, DynamicDrawUsage,
+  AdditiveBlending, DataTexture, LinearFilter, BufferAttribute, BufferGeometry, DynamicDrawUsage,
   InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OrthographicCamera,
   PlaneGeometry, Points, ShaderMaterial, TextureLoader, Vector2,
   VideoTexture, WebGLRenderer, WebGLRenderTarget, type Texture
 } from 'three';
 import { foldVertex, foldFragment, typeVertex, typeFragment } from './shaders';
 import { Letters } from './letters';
+import { Planes, type Action, type PlaneState } from './planes';
+import { Gestures } from './gestures';
+import { filmVertex, filmFragment } from './film';
 import type { Hand } from './vision';
 
-export async function createSurface(canvas: HTMLCanvasElement, onMove: () => void) {
+export async function createSurface(canvas: HTMLCanvasElement, onMove: () => void, changed: (state: PlaneState) => void = () => {}) {
   const atlas = await new TextureLoader().loadAsync('/relief/ascii.png');
   const renderer = new WebGLRenderer({ canvas, alpha: false, powerPreference: 'high-performance' });
   const camera = new OrthographicCamera(-1,1,1,-1,0,2);
@@ -33,12 +36,29 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
   const type = new Mesh(new InstancedBufferGeometry(), makeMaterial(typeVertex,typeFragment));
   fold.frustumCulled = type.frustumCulled = false;
 
+  const planes = new Planes(changed);
+  const gestures = new Gestures();
+  const filmUniforms = {
+    crop: uniforms.crop, live: uniforms.live, source: uniforms.source, extent: uniforms.extent,
+    wake: { value: new DataTexture() },
+    origin: { value: new Vector2() }, bounds: { value: new Vector2() },
+    tilt: { value: new Vector2() }, viewport: { value: new Vector2() },
+    grabA: { value: new Vector2() }, grabB: { value: new Vector2() },
+    turn: { value: 0 }, mode: { value: 0 }, tick: { value: 0 },
+    selected: { value: 0 }, held: { value: 0 }, rim: { value: 0 }
+  };
+  const film = new Mesh(new PlaneGeometry(1,1),new ShaderMaterial({
+    uniforms:filmUniforms, vertexShader:filmVertex, fragmentShader:filmFragment,
+    transparent:true, depthWrite:false, depthTest:false
+  }));
+  film.frustumCulled = false;
   let video: VideoTexture | undefined;
   let letters: Letters;
   let offsets: InstancedBufferAttribute;
   let dirty = true;
   let firstMove = true;
   const pointers = new Map<number,Vector2>();
+  const presses = new Map<number,{ start:Vector2; time:number; dragged:boolean; hit:boolean }>();
   const focus = new Vector2();
   const reduced = matchMedia('(prefers-reduced-motion: reduce)');
 
@@ -54,6 +74,10 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
     const pixels = Math.min(window.devicePixelRatio,2.5,2600/Math.max(width,height));
     renderer.setSize(Math.round(width*pixels),Math.round(height*pixels),false);
     pointers.clear();
+    presses.clear();
+    gestures.clear();
+    planes.resize(width,height);
+    filmUniforms.viewport.value.set(canvas.width,canvas.height);
     focus.set(width/2,height/2);
     letters = new Letters(width,height);
     const { columns, rows } = letters;
@@ -61,6 +85,10 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
     uniforms.extent.value.set(width,height);
     uniforms.portrait.value = aspect < .89 ? 1 : 0;
     density.setSize(2*columns, 2*rows);
+    filmUniforms.wake.value.dispose();
+    const wake = new DataTexture(new Uint8Array(columns*rows*4),columns,rows);
+    wake.minFilter = wake.magFilter = LinearFilter;
+    filmUniforms.wake.value = wake;
     type.geometry.dispose();
     const plane = new PlaneGeometry(1,1);
     const geometry = new InstancedBufferGeometry();
@@ -102,7 +130,9 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
   }
   function hands(frames: Hand[]) {
     if (!video) return;
-    letters.hands(frames,crop.x,crop.y,performance.now());
+    const now = performance.now();
+    const open = gestures.update(planes,frames,crop.x,crop.y,now);
+    letters.hands(open,crop.x,crop.y,now);
     if (frames.length) moved();
   }
 
@@ -110,29 +140,75 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
     const rect = canvas.getBoundingClientRect();
     return new Vector2(e.clientX - rect.left, rect.bottom - e.clientY);
   }
+  function action(name: Action) {
+    planes.action(name);
+    dirty = true;
+  }
   function press(event: PointerEvent) {
-    if (event.button !== 0) return;
+    if (event.button !== 0 || presses.size>=2) return;
     canvas.setPointerCapture(event.pointerId);
     const at = local(event);
     pointers.set(event.pointerId,at);
-    letters.sweep(at,at);
+    const time = performance.now();
+    const hit = planes.grab(event.pointerId,at,time,false,true);
+    presses.set(event.pointerId,{start:at,time,dragged:false,hit});
+    if (presses.size>1) for (const down of presses.values()) down.dragged=true;
+    if (!hit) letters.sweep(at,at);
+    else canvas.style.cursor='grabbing';
     moved();
   }
   function move(event: PointerEvent) {
-    const prior = pointers.get(event.pointerId);
-    if (!prior && event.pointerType === 'touch') return;
+    const id = event.pointerId;
+    const prior = pointers.get(id), down=presses.get(id);
+    if (!down && event.pointerType === 'touch') return;
     const next = local(event);
-    if (prior && prior.distanceToSquared(next) > .16) {
-      letters.sweep(prior,next);
-      moved();
+    if (down && down.start.distanceToSquared(next)>36) down.dragged=true;
+    if (planes.holding(id)) {
+      planes.move(id,next,performance.now());
+    } else {
+      const p = planes.pick(next);
+      canvas.style.cursor = p && !planes.expanded ? (planes.corner(p,next) ? 'nwse-resize' : 'grab') : 'crosshair';
+      if (prior && prior.distanceToSquared(next) > .16) {
+        letters.sweep(prior,next);
+        moved();
+      }
     }
-    pointers.set(event.pointerId,next);
+    pointers.set(id,next);
   }
   function release(event: PointerEvent) {
-    pointers.delete(event.pointerId);
+    const id = event.pointerId, down = presses.get(id);
+    if (event.type==='pointerleave' && down && canvas.hasPointerCapture(id)) return;
+    const now = performance.now();
+    planes.release(id,now);
+    if (down && event.type==='pointerup' && !down.dragged && now-down.time<370) {
+      if (down.hit || planes.expanded) planes.action('next');
+      else planes.action('add',down.start);
+      dirty = true;
+    }
+    presses.delete(id);
+    pointers.delete(id);
+    canvas.style.cursor='crosshair';
   }
-
+  function wheel(event: WheelEvent) {
+    if (event.ctrlKey || !planes.top || planes.expanded) return;
+    const rect=canvas.getBoundingClientRect();
+    if (planes.pick({ x:event.clientX-rect.left,y:rect.bottom-event.clientY })!==planes.top) return;
+    event.preventDefault();
+    const step=Math.max(-.15,Math.min(.15,event.deltaY*.002));
+    if (event.shiftKey) planes.scale(1,step);
+    else planes.scale(Math.exp(-step));
+    dirty=true;
+  }
   function key(key: string) {
+    if (key==='p') return action('add');
+    if (key==='f') return action('expand');
+    if (key==='x') return action('close');
+    if (key==='n') return action('next');
+    if (key==='[' || key===']' || key==='r') {
+      planes.scale(key==='[' ? .92 : key===']' ? 1.08 : 1, key==='r' ? .15 : 0);
+      dirty=true;
+      return;
+    }
     const next = focus.clone();
     const step = Math.min(48, letters.width*.065);
     next.x += step*(Number(key === 'ArrowRight')-Number(key === 'ArrowLeft'));
@@ -144,6 +220,44 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
     moved();
   }
 
+  function renderPlanes(now: number, dt: number, moving: boolean) {
+    const u = filmUniforms, texture = u.wake.value;
+    if (moving || dirty || texture.version===0) {
+      // Reuse the same spring displacement field to disturb the image on
+      // each sheet, including when it has expanded over the entire frame.
+      const data = texture.image.data as Uint8Array;
+      for (let i=0,k=0;i<data.length;i+=4,k+=3) {
+        data[i] = 128+Math.round(127*Math.tanh(letters.motion[k]/112));
+        data[i+1] = 128+Math.round(127*Math.tanh(letters.motion[k+1]/112));
+        data[i+2] = Math.round(letters.motion[k+2]*255);
+        data[i+3] = 255;
+      }
+      texture.needsUpdate = true;
+    }
+    planes.advance(dt,reduced.matches);
+    const [a,b] = planes.handles();
+    u.grabA.value.set(a?.x ?? -100,a?.y ?? -100);
+    u.grabB.value.set(b?.x ?? -100,b?.y ?? -100);
+    u.tick.value = reduced.matches ? 0 : Math.floor(now/85);
+    renderer.autoClear = false;
+    for (const p of planes.layers) {
+      const s = p.shown;
+      const top = p===planes.top;
+      if (s.width<1 || s.height<1) continue;
+      u.origin.value.set(s.x,s.y);
+      u.bounds.value.set(s.width,s.height);
+      u.turn.value = s.angle;
+      u.tilt.value.set(p.speed.x,p.speed.y);
+      u.mode.value = p.filter;
+      u.selected.value = Number(top);
+      u.held.value = Number(top && !!planes.held);
+      u.rim.value = top && planes.expanded ? 0 : p.born;
+      film.material.uniformsNeedUpdate = true;
+      renderer.render(film,camera);
+    }
+    renderer.autoClear = true;
+  }
+
   let request = 0, previous = 0;
   function draw(now: number) {
     request = requestAnimationFrame(draw);
@@ -151,6 +265,7 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
     if (!dirty && !video && now-previous < 1000/60 - .8) return;
     const dt = Math.min((now-previous)/1000,.045);
     previous = now;
+    if (video) gestures.expire(planes,now);
     const moving = letters.update(dt);
     if (moving) offsets.needsUpdate = true;
     if (!video && (dirty || !reduced.matches)) {
@@ -158,10 +273,11 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
       renderer.setRenderTarget(density);
       renderer.setClearColor(0);
       renderer.render(fold,camera);
-    } else if (!dirty && !video && !moving) return;
+    } else if (!dirty && !video && !moving && !planes.top) return;
     renderer.setRenderTarget(null);
     renderer.setClearColor(0x040506);
     renderer.render(type,camera);
+    if (planes.top) renderPlanes(now,dt,moving);
     dirty = false;
   }
 
@@ -176,10 +292,17 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
   canvas.addEventListener('pointerleave',release,options);
   canvas.addEventListener('pointercancel',release,options);
   canvas.addEventListener('lostpointercapture',release,options);
-  document.addEventListener('visibilitychange', () => { dirty = true; pointers.clear(); }, options);
+  canvas.addEventListener('wheel',wheel,{ ...options, passive:false });
+  document.addEventListener('visibilitychange', () => {
+    dirty = true;
+    pointers.clear();
+    presses.clear();
+    gestures.clear();
+    planes.cancel();
+  },options);
   draw(performance.now());
   return {
-    setVideo, reframe, hands, key,
+    setVideo, reframe, hands, key, action,
     dispose() {
       events.abort();
       resize.disconnect();
@@ -189,6 +312,9 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
       type.geometry.dispose();
       type.material.dispose();
       density.dispose();
+      film.geometry.dispose();
+      film.material.dispose();
+      filmUniforms.wake.value.dispose();
       atlas.dispose();
       video?.dispose();
       renderer.dispose();
