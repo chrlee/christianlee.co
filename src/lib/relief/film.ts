@@ -15,9 +15,8 @@ export const filmVertex = /* glsl */ `
 `;
 
 export const filmFragment = /* glsl */ `
-  uniform sampler2D source, wake, original;
-  uniform vec2 originalCrop;
-  uniform bool nested, hasVideo;
+  uniform sampler2D source, wake;
+  uniform float weight;
   uniform vec2 crop, extent, bounds, viewport, grabA, grabB;
   uniform float turn, mode, selected, held, rim, tick;
   uniform bool live;
@@ -29,14 +28,7 @@ export const filmFragment = /* glsl */ `
   }
   float sampleGray(vec2 uv) {
     vec3 s = texture2D(source,.5+(uv-.5)*crop).rgb;
-    float gray = dot(s,vec3(.26,.64,.1));
-    if (!nested) return gray;
-    // Repeatedly screening black ink otherwise erases the midtones. Keep
-    // the previous print dominant and recover detail from the original.
-    vec3 base = texture2D(original,.5+(uv-.5)*originalCrop).rgb;
-    float detail = dot(base,vec3(.26,.64,.1));
-    if (!hasVideo) detail = 1.-exp(-1.78*detail);
-    return mix(detail,pow(gray,.74),.69);
+    return dot(s,vec3(.26,.64,.1));
   }
   float luminance(vec2 uv) {
     if (live) return smoothstep(.035,.965,sampleGray(uv));
@@ -134,8 +126,7 @@ export const filmFragment = /* glsl */ `
     float inside = min(edge.x,edge.y);
     float handles = held*(grip(pixels,grabA)+grip(pixels,grabB));
     if (inside < -1.) {
-      float shade = .68*exp(inside*.22)*rim;
-      gl_FragColor = vec4(vec3(handles),max(shade,handles));
+      gl_FragColor = vec4(vec3(1.),handles*weight);
       return;
     }
     // Bring the displacement back to roughly one screen pixel per pixel
@@ -192,6 +183,27 @@ export const filmFragment = /* glsl */ `
     color = mix(color,metal,frame*rim);
     color = mix(color,vec3(1.,.97,.9),handles);
     float opacity = smoothstep(-1.,-.1,inside)*(1.-.88*cut);
-    gl_FragColor = vec4(color,max(opacity,max(handles,frame*rim)));
+    float coverage = clamp(max(opacity,max(handles,frame*rim)),0.,1.);
+    gl_FragColor = vec4(clamp(color,0.,1.),coverage*weight);
+  }
+`;
+
+// Divide by the actual coverage at each pixel. One sheet keeps its own
+// color, and overlapping sheets share the same luminance budget.
+export const resolveVertex = /* glsl */ `
+  varying vec2 coord;
+  void main() {
+    coord = uv;
+    gl_Position = vec4(position.xy * 2.,0.,1.);
+  }
+`;
+export const resolveFragment = /* glsl */ `
+  uniform sampler2D layers;
+  uniform float weight, strength;
+  varying vec2 coord;
+  void main() {
+    vec4 sum = texture2D(layers,coord);
+    float coverage = min(sum.a/weight,1.);
+    gl_FragColor = vec4(sum.rgb/max(sum.a,.0001),coverage*strength);
   }
 `;

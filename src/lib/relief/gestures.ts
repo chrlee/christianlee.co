@@ -5,7 +5,7 @@ type Track = {
   token: number; palm: Point; last: number; target?: Point;
   grip?: 'pinch' | 'fist'; candidate?: 'pinch' | 'fist'; since: number;
   snap?: { gap: number; reach: number; contact: number; point: Point };
-  ignoreUntil?: number; fullTap?: number;
+  ignoreUntil?: number; start?: Point;
 };
 const distance = (a: Point,b: Point) => Math.hypot(a.x-b.x,a.y-b.y);
 const midpoint = (a:Point,b:Point) => ({ x:(a.x+b.x)/2, y:(a.y+b.y)/2 });
@@ -16,9 +16,17 @@ export class Gestures {
   private tracks: Track[] = [];
   private serial = 0;
   private cooldown = 0;
+  private pair?: { a: Track; b: Track; gap: number };
+
+  cancelPair() { this.pair = undefined; }
+
+  guide(): [Point, Point] | undefined {
+    const pair = this.pair;
+    if (pair?.a.target && pair.b.target) return [pair.a.target,pair.b.target];
+  }
 
   snapCue(now: number) {
-    if (now<this.cooldown) return;
+    if (this.pair || now<this.cooldown) return;
     return this.tracks.find(t => t.snap && now-t.snap.contact<145)?.snap?.point;
   }
 
@@ -27,6 +35,7 @@ export class Gestures {
       // Keep a possible snap through a brief loss of the fingers, but do
       // not change the release timeout for grabs.
       if (now-t.last < (t.snap ? 285 : 185)) return true;
+      if (this.pair?.a===t || this.pair?.b===t) this.pair=undefined;
       planes.release(t.token,now);
       return false;
     });
@@ -34,6 +43,7 @@ export class Gestures {
 
   clear() {
     this.tracks = [];
+    this.pair = undefined;
     this.cooldown = 0;
   }
 
@@ -59,6 +69,7 @@ export class Gestures {
       used.add(track);
     }
     const brushing: Hand[] = [];
+    const fresh = new Set<Track>();
     for (const h of hands) {
       const { joints:j, palm, size } = h;
       let t = pairs.get(h);
@@ -77,7 +88,7 @@ export class Gestures {
       // The middle fingertip can disappear behind the thumb, then land
       // inside the palm. Test for that release BEFORE classifying a fist.
       const reach = distance(j[12],palm)/size;
-      const canSnap = !t.grip && !planes.held && inReach && now>=this.cooldown;
+      const canSnap = !t.grip && !this.pair && !planes.held && inReach && now>=this.cooldown;
       const snap = t.snap;
       if (!canSnap || (snap && now-snap.contact>275)) {
         t.snap=undefined;
@@ -118,12 +129,9 @@ export class Gestures {
         : index<.315 && middle>.28 ? 'pinch' : undefined;
 
       if (t.grip && pose!==t.grip) {
-        const cycle = t.fullTap!==undefined && planes.expanded && planes.holding(t.token) &&
-          planes.top?.id===t.fullTap && now-t.since<550;
+        if (this.pair?.a===t || this.pair?.b===t) this.pair=undefined;
         planes.release(t.token,now);
-        if (cycle) planes.action('next');
-        t.fullTap=undefined;
-        t.grip=t.target=t.candidate=undefined;
+        t.grip=t.target=t.start=t.candidate=undefined;
       }
       if (!pose) {
         t.candidate=undefined;
@@ -133,20 +141,46 @@ export class Gestures {
       const at = pose==='pinch' ? pinch : palm;
       if (!t.grip) {
         if (!visible(at)) continue;
-        if (t.candidate!==pose) { t.candidate=pose; t.since=now; continue; }
+        if (t.candidate!==pose) { t.candidate=pose; t.since=now; t.start=at; continue; }
         if (now-t.since < (pose==='fist' ? 100 : 48)) continue;
         t.grip=pose;
         t.target=at;
-        const grabbed = planes.grab(t.token,at,now,pose==='pinch');
-        if (grabbed && planes.expanded && pose==='pinch' && now>this.cooldown-450) {
-          t.fullTap=planes.top?.id;
-        }
-      } else if (planes.holding(t.token) && t.target) {
+        fresh.add(t);
+      } else if (t.target) {
         const gap = distance(at,t.target);
         const ease = gap<Math.max(1.7,size*.019) ? 0 : Math.min(.97,.44+gap/size*2.2);
         t.target = { x:t.target.x+(at.x-t.target.x)*ease, y:t.target.y+(at.y-t.target.y)*ease };
-        planes.move(t.token,t.target,now);
-      } else if (pose==='fist') brushing.push(h.hand);
+      }
+      if (pose==='fist' && !fresh.has(t) && !planes.holding(t.token)) brushing.push(h.hand);
+    }
+
+    // Decide after both tracks have been updated. Closing two nearby pinches
+    // reserves them for creation, even over an existing piece of film.
+    const current = this.tracks.filter(t=>t.last===now && t.grip && t.target);
+    const [a,b] = current.filter(t=>t.grip==='pinch');
+    const short = Math.min(planes.width,planes.height);
+    if (!this.pair && a && b && (fresh.has(a) || fresh.has(b))) {
+      // A second hand joining an established drag should only resize it.
+      const together = Math.abs(a.since-b.since)<450;
+      const initial = together ? distance(a.start!,b.start!) : distance(a.target!,b.target!);
+      if ((together || !planes.held) && initial <= short*.27) {
+        planes.cancel();
+        this.pair = { a,b,gap:initial };
+      }
+    }
+    if (this.pair) {
+      const { a,b,gap } = this.pair;
+      if (a.last===now && b.last===now && a.target && b.target &&
+          distance(a.target,b.target)>=Math.max(short*.2,gap+short*.075)) {
+        const [left,right] = a.target.x<=b.target.x ? [a,b] : [b,a];
+        planes.spread(left.token,right.token,left.target!,right.target!,now);
+        this.pair=undefined;
+      }
+    } else {
+      for (const t of current) {
+        if (fresh.has(t)) planes.grab(t.token,t.target!,now);
+        else planes.move(t.token,t.target!,now);
+      }
     }
     return brushing;
   }

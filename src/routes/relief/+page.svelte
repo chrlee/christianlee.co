@@ -20,14 +20,17 @@
   let status = '';
   let noticeTimer: number;
   let snapCue: Point | undefined;
-  let plane: PlaneState = { count:0, filter:0, full:false, held:0, id:0 };
+  let opening: [Point,Point] | undefined;
+  let plane: PlaneState = { count:0, filter:0, depth:0, held:0 };
+  $: active = !!(plane.count || plane.depth);
   $: byHand = camera === 'on' && tracking;
   $: hint = camera === 'on' && !tracking ? 'Starting hand tracking…'
+    : opening ? 'Pull your hands apart.'
     : plane.held === 2 ? 'Spread to resize. Twist to rotate.'
-    : plane.held ? 'Hold still to nest a frame. Move to drag.'
-    : plane.full ? (byHand ? 'Hold a pinch to nest. Snap inside to restore.' : 'Hold to nest a frame. Tap to change the filter.')
-    : plane.count ? (byHand ? 'Snap inside a frame to expand. Hold a pinch to nest.' : 'Hold inside to nest. Tap to change the filter.')
-    : byHand ? 'Pinch thumb and index to open a frame.'
+    : plane.held ? 'Move to drag. Release to leave it here.'
+    : plane.count ? (byHand ? 'Snap inside a frame to enter it.' : 'Tap a frame to change its filter. Use the expand button to enter.')
+    : plane.depth ? (byHand ? 'Open another frame or snap to go back.' : 'Tap to add another frame. Tap back to return.')
+    : byHand ? 'Hands close together. Pinch thumb and index on each hand, then pull apart.'
     : touch ? 'Tap to open a filter frame.' : 'Click to open a filter frame.';
 
   function act(name: Action) {
@@ -111,7 +114,7 @@
   function keys(event: KeyboardEvent) {
     if (event.key === 'Escape') {
       if (showingHelp) { showingHelp = false; help.focus(); }
-      else if (plane.full) act('expand');
+      else if (plane.depth) act('back');
       else if (plane.count) act('close');
       else if (camera !== 'off') stopCamera();
       return;
@@ -119,7 +122,7 @@
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === '?') showingHelp = !showingHelp;
     if (showingHelp) return;
-    if (['p','i','f','x','n','[',']','r'].includes(event.key)) {
+    if (['p','f','x','n','[',']','r'].includes(event.key)) {
       if (!event.repeat || ['[',']','r'].includes(event.key)) surface?.key(event.key);
       return;
     }
@@ -137,7 +140,8 @@
       try {
         const { createSurface } = await import('$lib/relief/surface');
         if (disposed) return;
-        const next = await createSurface(canvas, () => interacted = true, nextPlane => plane = nextPlane, at => snapCue = at);
+        const next = await createSurface(canvas, () => interacted = true, nextPlane => plane = nextPlane, at => snapCue = at,
+          pair => opening = pair);
         if (disposed) next.dispose();
         else surface = next;
       } catch {
@@ -170,9 +174,17 @@
 <div class="studio">
   <video bind:this={video} on:resize={() => surface?.reframe()} playsinline muted aria-hidden="true"></video>
   <canvas bind:this={canvas} on:pointerdown={() => showingHelp = false}
-    aria-label="Relief. Press P to open a filter frame, I to nest a frame, or question mark for controls."></canvas>
+    aria-label="Relief. Press P to open a filter frame, F to enter, Escape to go back, or question mark for controls."></canvas>
 
-  {#if snapCue && camera === 'on'}
+  {#if opening && camera === 'on'}
+    <svg class="spread" aria-hidden="true">
+      <line x1={opening[0].x} y1={opening[0].y} x2={opening[1].x} y2={opening[1].y} stroke-dasharray="2 5" />
+      {#each opening as point}
+        <circle cx={point.x} cy={point.y} r="9"/>
+        <circle cx={point.x} cy={point.y} r="1.5" fill="currentColor"/>
+      {/each}
+    </svg>
+  {:else if snapCue && camera === 'on'}
     <span class="ready" aria-hidden="true" style:left={snapCue.x + 'px'} style:bottom={snapCue.y + 'px'}></span>
   {/if}
   <button class="camera" class:running={camera === 'on'} on:click={toggleCamera}
@@ -187,11 +199,12 @@
   {#if showingHelp}
     <aside id="guide" aria-label="Using relief">
       <h2>relief</h2>
-      <p>Start with the plain camera view. Pinch thumb and index or tap empty space to open a frame. Tap a frame to switch between ASCII, raster, ember, silver and static.</p>
-      <p>Pinch and move to drag. Use both hands to resize and turn, or drag a corner. Wave through a filter to disturb it.</p>
-      <p>Hold a pinch or press still inside a frame to nest another filter. The inner frame processes the image beneath it and moves with the outer frame.</p>
-      <p>Touch thumb to middle finger over a frame. When the ring appears, snap to expand that frame. Snap again to return.</p>
-      <p class="note">P adds a frame, I nests one, N changes the filter, F expands or restores, and X closes. Use [ and ] to resize, R to rotate, and arrow keys to brush.</p>
+      <p>Bring your hands close together. Pinch thumb and index finger on each hand. When a line connects them, pull apart to open a frame.</p>
+      <p>Pinch a frame with one hand to move it. Grab it at two separate points to resize or rotate it. Wave an open hand through the image to scatter it.</p>
+      <p>Slide one frame across another to mix their filters where they overlap.</p>
+      <p>Touch thumb to middle finger inside a frame. When the ring appears, snap to enter. Open more frames from there. Snap outside the frames or tap back to return.</p>
+      <p class="note">Tap empty space to add a frame, tap a frame to change its filter, or drag a corner to resize and rotate.</p>
+      <p class="note">P adds a frame, N changes its filter, F enters, Esc goes back and X closes a frame. Use [ and ] to resize, R to rotate and arrow keys to brush.</p>
       <p class="note">Video stays on this device. Snaps use motion only.</p>
       <a href="/relief/vision/credits.txt" target="_blank" rel="noreferrer">credits</a>
     </aside>
@@ -209,22 +222,19 @@
       </svg>
     </button>
 
-  <div class="actions" role="group" aria-label="Filter frames" class:active={plane.count}>
-    {#if !plane.full}
-      <button aria-label="Open a filter frame" title="Open a filter frame (P)" disabled={!surface || !!failure} on:click={() => act('add')}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="2.5" y="4.5" width="19" height="15" rx="1"/>
-          <path d="M8.5 12h7M12 8.5v7"/>
-        </svg>
+  <div class="actions" role="group" aria-label="Filter frames" class:active>
+    {#if plane.depth}
+      <button class="back" aria-label={'Go back one view, depth ' + plane.depth} title="Go back one view (Esc)" on:click={() => act('back')}>
+        back <span>{plane.depth}</span>
       </button>
     {/if}
-    {#if plane.count}
-      <button aria-label="Nest a frame inside the selected frame" title="Nest a frame (I)" on:click={() => act('nest')}>
-        <svg viewBox="0 0 24 24" aria-hidden="true">
-          <rect x="2.5" y="3.5" width="19" height="17" rx="1"/>
-          <rect x="7" y="8" width="10" height="8" rx=".65"/>
-        </svg>
-      </button>
+    <button aria-label="Open a filter frame" title="Open a filter frame (P)" disabled={!surface || !!failure} on:click={() => act('add')}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2.5" y="4.5" width="19" height="15" rx="1"/>
+        <path d="M8.5 12h7M12 8.5v7"/>
+      </svg>
+    </button>
+    {#if active}
       <button class="switch" aria-label={'Change filter, currently ' + filters[plane.filter]} title="Change filter (N)" on:click={() => act('next')}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           {#if plane.filter === 0}
@@ -241,23 +251,21 @@
         </svg>
         {filters[plane.filter]}
       </button>
-      <button aria-label={plane.full ? 'Restore plane' : 'Expand plane'} title="Expand or restore (F)" on:click={() => act('expand')}>
+    {/if}
+    {#if plane.count}
+      <button aria-label="Enter frame" title="Enter frame (F)" on:click={() => act('expand')}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
-          {#if plane.full}
-            <path d="M4 9h5V4m6 0v5h5M4 15h5v5m6 0v-5h5"/>
-          {:else}
-            <path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/>
-          {/if}
+          <path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/>
         </svg>
       </button>
-      <button aria-label="Close plane" title="Close plane (X)" on:click={() => act('close')}>
+      <button aria-label="Close frame" title="Close frame (X)" on:click={() => act('close')}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 5 14 14M5 19 19 5"/></svg>
       </button>
     {/if}
   </div>
 
   {#key hint}
-    <div class="notice" role="status" class:raised={plane.count} class:quiet={(interacted || plane.count) && !status && !failure}>
+    <div class="notice" role="status" class:raised={active} class:quiet={(interacted || active) && !opening && !status && !failure}>
       {failure || (showingHelp ? '' : status || (surface ? hint : ''))}
     </div>
   {/key}
@@ -295,6 +303,16 @@
     -webkit-tap-highlight-color: transparent;
   }
   svg { width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linejoin: round; stroke-linecap: round; }
+  .spread {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    transform: scaleY(-1);
+    pointer-events: none;
+    color: #ffad75;
+    filter: drop-shadow(0 1px 2px #130803);
+  }
   .ready {
     position: absolute;
     pointer-events: none;
@@ -338,6 +356,8 @@
     filter: drop-shadow(0 1px 4px #0009);
   }
   .actions button { min-width: 44px; }
+  .actions .back { gap: .35rem; padding: 0 .4rem 0 1rem; font-size: .91rem; }
+  .actions .back span { color: #ffab83; font-size: .82rem; font-variant-numeric: tabular-nums; }
   .actions .switch { gap: .44rem; padding: 0 .7rem; font-size: .91rem; }
   .switch svg { width: 1rem; height: 1rem; }
   .actions.active {
@@ -385,10 +405,14 @@
   aside p { margin-top: .8rem; }
   .note, aside a { font-size: .88rem; color: #c3c1bb; }
   aside a { display: inline-block; margin-top: 1rem; text-decoration: underline; text-underline-offset: 3px; }
-  @media(max-width: 23rem) {
+  @media(max-width: 25rem) {
+    .actions .back { padding: 0 .14rem 0 .72rem; }
     .actions.active { right: max(5px, env(safe-area-inset-right)); }
     .actions button { min-width: 39px; }
     .actions .switch { padding: 0 .28rem; }
+  }
+  @media(max-width: 22rem) {
+    .actions .switch { font-size: 0; gap: 0; }
   }
   @media(max-width: 38rem) {
     .camera { min-height: 40px; }
