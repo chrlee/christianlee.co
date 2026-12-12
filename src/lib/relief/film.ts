@@ -15,7 +15,9 @@ export const filmVertex = /* glsl */ `
 `;
 
 export const filmFragment = /* glsl */ `
-  uniform sampler2D source, wake;
+  uniform sampler2D source, wake, original;
+  uniform vec2 originalCrop;
+  uniform bool nested, hasVideo;
   uniform vec2 crop, extent, bounds, viewport, grabA, grabB;
   uniform float turn, mode, selected, held, rim, tick;
   uniform bool live;
@@ -27,7 +29,14 @@ export const filmFragment = /* glsl */ `
   }
   float sampleGray(vec2 uv) {
     vec3 s = texture2D(source,.5+(uv-.5)*crop).rgb;
-    return dot(s,vec3(.26,.64,.1));
+    float gray = dot(s,vec3(.26,.64,.1));
+    if (!nested) return gray;
+    // Repeatedly screening black ink otherwise erases the midtones. Keep
+    // the previous print dominant and recover detail from the original.
+    vec3 base = texture2D(original,.5+(uv-.5)*originalCrop).rgb;
+    float detail = dot(base,vec3(.26,.64,.1));
+    if (!hasVideo) detail = 1.-exp(-1.78*detail);
+    return mix(detail,pow(gray,.74),.69);
   }
   float luminance(vec2 uv) {
     if (live) return smoothstep(.035,.965,sampleGray(uv));
@@ -81,18 +90,30 @@ export const filmFragment = /* glsl */ `
     curve += .55*abs(b-a) + .115*noise;
     return vec3(.012,.015,.018)+vec3(.89,.93,1.)*curve;
   }
+  // Interpolate independent noise samples in time, including the horizontal
+  // interference. The fractional phase advances at the display frame rate.
+  float snowAt(vec2 p, float rate) {
+    // Offset the phase per cell to avoid pulsing across the whole image.
+    float t = tick*rate + grain(p+vec2(17.4,53.1));
+    float frame = mod(floor(t),256.);
+    float a = grain(p + vec2(frame,mod(frame*19.,67.)));
+    float nextFrame = mod(frame+1.,256.);
+    float b = grain(p + vec2(nextFrame,mod(nextFrame*19.,67.)));
+    float w = smoothstep(0.,1.,fract(t));
+    return .5+(mix(a,b,w)-.5)*inversesqrt(1.-2.*w*(1.-w));
+  }
   // A monochrome analogue signal. Fine snow carries the image, while the
   // horizontal sync slips by different amounts on neighboring strips.
   vec3 television(vec2 uv, float energy, float slip, float speck) {
     float scan = floor(local.y/1.65);
-    float pulse = grain(vec2(scan,tick));
-    float tear = (pulse-.5)*(.72+energy*38.) + slip;
+    float pulse = snowAt(vec2(scan,17.),6.);
+    float tear = (pulse-.5)*(.52+energy*17.) + slip;
     vec2 axis = vec2(cos(turn),sin(turn))/extent;
     vec2 pos = uv - tear*axis;
     float signal = luminance(pos);
     float ghost = sampleGray(pos+axis*(4.+9.*energy));
     vec2 uvNoise = floor(vec2((local.x-tear)*.8,scan));
-    float coarse = grain(uvNoise+vec2(tick,31.*mod(tick,13.)));
+    float coarse = snowAt(uvNoise,15.);
     float snow = .74*coarse+.26*(speck+.5);
     float line = .82+.18*cos(3.80799*local.y);
     float level = .89*signal+.11*ghost;
@@ -130,13 +151,16 @@ export const filmFragment = /* glsl */ `
     float c = cos(turn), s = sin(turn);
     vec2 drag = mat2(c,-s,s,c)*flow;
     vec2 displaced = uv - flow/extent;
-    float noise = grain(floor(gl_FragCoord.xy)+tick)-.5;
+    float noise = mode>2.5 ? snowAt(floor(gl_FragCoord.xy),18.)-.5
+                           : grain(floor(gl_FragCoord.xy)+mod(floor(tick*12.),4096.))-.5;
     float luma = luminance(displaced);
     vec3 color;
     float cut = 0.;
-    // Strong sweeps briefly expose the moving letters (or the next sheet).
+    // Strong sweeps briefly expose the preceding sheet.
     // Each material breaks along the same marks that form its image.
-    if (mode<.5) {
+    if (mode<-.5) {
+      color = texture2D(source,uv).rgb;
+    } else if (mode<.5) {
       float bend = .61*drag.y+.15*drag.x+energy*5.;
       color = raster(displaced,luma,noise,bend);
       float strip = floor((local.y-bend)/4.);
@@ -155,8 +179,8 @@ export const filmFragment = /* glsl */ `
       cut = energy*smoothstep(.1,.98,-cos(ring));
     } else {
       float strip = floor(local.y/4.8);
-      float band = grain(vec2(strip,mod(tick,64.)));
-      float slip = 1.6*drag.x + energy*78.*(band-.5);
+      float band = snowAt(vec2(strip,90.),4.);
+      float slip = 1.24*drag.x + energy*44.*(band-.5);
       color = television(displaced,energy,slip,noise);
       cut = energy*smoothstep(.53,.83,band);
     }

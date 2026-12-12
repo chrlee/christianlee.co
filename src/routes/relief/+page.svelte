@@ -23,12 +23,12 @@
   let plane: PlaneState = { count:0, filter:0, full:false, held:0, id:0 };
   $: byHand = camera === 'on' && tracking;
   $: hint = camera === 'on' && !tracking ? 'Starting hand tracking…'
-    : plane.full ? (byHand ? 'Pinch to change the filter. Snap again to restore.' : 'Tap to change the filter. Use the arrows to restore.')
     : plane.held === 2 ? 'Spread to resize. Twist to rotate.'
-    : plane.held ? (byHand ? 'Pinch with your other hand to resize and turn.' : touch ? 'Use two fingers to resize and turn.' : 'Drag a corner to resize and turn.')
-    : plane.count ? (byHand ? 'Pinch inside to move. Snap to fill the screen.' : touch ? 'Drag to move. Tap to change the filter.' : 'Drag a corner to turn. Click inside to change the filter.')
-    : byHand ? 'Wave to scatter. Pinch thumb and index to open a filter.'
-    : touch ? 'Sweep to scatter. Tap to open a filter.' : 'Move to scatter. Click to open a filter.';
+    : plane.held ? 'Hold still to nest a frame. Move to drag.'
+    : plane.full ? (byHand ? 'Hold a pinch to nest. Snap inside to restore.' : 'Hold to nest a frame. Tap to change the filter.')
+    : plane.count ? (byHand ? 'Snap inside a frame to expand. Hold a pinch to nest.' : 'Hold inside to nest. Tap to change the filter.')
+    : byHand ? 'Pinch thumb and index to open a frame.'
+    : touch ? 'Tap to open a filter frame.' : 'Click to open a filter frame.';
 
   function act(name: Action) {
     showingHelp = false;
@@ -119,7 +119,7 @@
     if (event.ctrlKey || event.altKey || event.metaKey) return;
     if (event.key === '?') showingHelp = !showingHelp;
     if (showingHelp) return;
-    if (['p','f','x','n','[',']','r'].includes(event.key)) {
+    if (['p','i','f','x','n','[',']','r'].includes(event.key)) {
       if (!event.repeat || ['[',']','r'].includes(event.key)) surface?.key(event.key);
       return;
     }
@@ -170,7 +170,7 @@
 <div class="studio">
   <video bind:this={video} on:resize={() => surface?.reframe()} playsinline muted aria-hidden="true"></video>
   <canvas bind:this={canvas} on:pointerdown={() => showingHelp = false}
-    aria-label="Relief. Move through the characters with the arrow keys. Press space to scatter them, P opens a filter plane. Press question mark for controls."></canvas>
+    aria-label="Relief. Press P to open a filter frame, I to nest a frame, or question mark for controls."></canvas>
 
   {#if snapCue && camera === 'on'}
     <span class="ready" aria-hidden="true" style:left={snapCue.x + 'px'} style:bottom={snapCue.y + 'px'}></span>
@@ -187,11 +187,11 @@
   {#if showingHelp}
     <aside id="guide" aria-label="Using relief">
       <h2>relief</h2>
-      <p>Wave to scatter the letters. Pinch thumb and index together in empty space to open a filter.</p>
-      <p>Pinch or close your hand over a plane to move it. Pinch with both hands to resize and turn. Let go to leave it there.</p>
-      <p>Touch your thumb to your middle finger. A small ring means you’re ready. Snap or flick them apart. Repeat to restore. Pinch while expanded to switch filters.</p>
-      <p>Tap a plane to cycle through raster, ember, silver and static. Drag it to move, or drag a corner to resize and turn. A fourth plane replaces the oldest one behind the others.</p>
-      <p class="note">P opens a plane, N changes its filter, F expands or restores it, and X closes it. Use [ and ] to resize, R to rotate, and arrow keys to brush.</p>
+      <p>Start with the plain camera view. Pinch thumb and index or tap empty space to open a frame. Tap a frame to switch between ASCII, raster, ember, silver and static.</p>
+      <p>Pinch and move to drag. Use both hands to resize and turn, or drag a corner. Wave through a filter to disturb it.</p>
+      <p>Hold a pinch or press still inside a frame to nest another filter. The inner frame processes the image beneath it and moves with the outer frame.</p>
+      <p>Touch thumb to middle finger over a frame. When the ring appears, snap to expand that frame. Snap again to return.</p>
+      <p class="note">P adds a frame, I nests one, N changes the filter, F expands or restores, and X closes. Use [ and ] to resize, R to rotate, and arrow keys to brush.</p>
       <p class="note">Video stays on this device. Snaps use motion only.</p>
       <a href="/relief/vision/credits.txt" target="_blank" rel="noreferrer">credits</a>
     </aside>
@@ -209,9 +209,9 @@
       </svg>
     </button>
 
-  <div class="actions" role="group" aria-label="Filter planes" class:active={plane.count}>
-    {#if !plane.full && plane.count<3}
-      <button aria-label="Open a filter plane" title="Open a filter plane (P)" disabled={!surface || !!failure} on:click={() => act('add')}>
+  <div class="actions" role="group" aria-label="Filter frames" class:active={plane.count}>
+    {#if !plane.full}
+      <button aria-label="Open a filter frame" title="Open a filter frame (P)" disabled={!surface || !!failure} on:click={() => act('add')}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           <rect x="2.5" y="4.5" width="19" height="15" rx="1"/>
           <path d="M8.5 12h7M12 8.5v7"/>
@@ -219,13 +219,21 @@
       </button>
     {/if}
     {#if plane.count}
+      <button aria-label="Nest a frame inside the selected frame" title="Nest a frame (I)" on:click={() => act('nest')}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="2.5" y="3.5" width="19" height="17" rx="1"/>
+          <rect x="7" y="8" width="10" height="8" rx=".65"/>
+        </svg>
+      </button>
       <button class="switch" aria-label={'Change filter, currently ' + filters[plane.filter]} title="Change filter (N)" on:click={() => act('next')}>
         <svg viewBox="0 0 24 24" aria-hidden="true">
           {#if plane.filter === 0}
-            <path d="M2 7c7 0 7-4 10-4s3 4 10 4M2 12c7 0 7-4 10-4s3 4 10 4M2 17c7 0 7-4 10-4s3 4 10 4M2 22c7 0 7-4 10-4s3 4 10 4"/>
+            <path d="M2 7h5m-5 5h5m-5 5h5M12 4l-2 16m9-16-2 16M9 9h13M8 15h13"/>
           {:else if plane.filter === 1}
-            <path d="M5 5h.1M12 5h.1M19 5h.1M5 12h.1M12 12h.1M19 12h.1M5 19h.1M12 19h.1M19 19h.1" stroke-width="3.8" stroke="#ff8056"/>
+            <path d="M2 7c7 0 7-4 10-4s3 4 10 4M2 12c7 0 7-4 10-4s3 4 10 4M2 17c7 0 7-4 10-4s3 4 10 4M2 22c7 0 7-4 10-4s3 4 10 4"/>
           {:else if plane.filter === 2}
+            <path d="M5 5h.1M12 5h.1M19 5h.1M5 12h.1M12 12h.1M19 12h.1M5 19h.1M12 19h.1M19 19h.1" stroke-width="3.8" stroke="#ff8056"/>
+          {:else if plane.filter === 3}
             <circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/>
           {:else}
             <path d="M2 4h4m5 0h8M6 8h6m4 0h6M2 12h11m5 0h2M3 16h2m4 0h7m3 0h3M5 20h6m3 0h5" stroke-width="2"/>
@@ -269,7 +277,7 @@
   }
   .studio video { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
   canvas { display: block; width: 100%; height: 100%; touch-action: none; cursor: crosshair; }
-  :global(.in-relief .site-name) { text-shadow: 0 1px 6px #0009; }
+  :global(.in-relief .site-name) { text-shadow: 0 1px 5px #000b, 0 0 16px #0006; }
   button {
     display: inline-flex;
     justify-content: center;
@@ -377,6 +385,11 @@
   aside p { margin-top: .8rem; }
   .note, aside a { font-size: .88rem; color: #c3c1bb; }
   aside a { display: inline-block; margin-top: 1rem; text-decoration: underline; text-underline-offset: 3px; }
+  @media(max-width: 23rem) {
+    .actions.active { right: max(5px, env(safe-area-inset-right)); }
+    .actions button { min-width: 39px; }
+    .actions .switch { padding: 0 .28rem; }
+  }
   @media(max-width: 38rem) {
     .camera { min-height: 40px; }
     .notice { font-size: .845rem; }

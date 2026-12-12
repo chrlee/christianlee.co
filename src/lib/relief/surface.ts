@@ -1,10 +1,10 @@
 import {
-  AdditiveBlending, DataTexture, LinearFilter, BufferAttribute, BufferGeometry, DynamicDrawUsage,
+  AdditiveBlending, FramebufferTexture, DataTexture, LinearFilter, BufferAttribute, BufferGeometry, DynamicDrawUsage,
   InstancedBufferAttribute, InstancedBufferGeometry, Mesh, OrthographicCamera,
   PlaneGeometry, Points, ShaderMaterial, TextureLoader, Vector2,
   VideoTexture, WebGLRenderer, WebGLRenderTarget, type Texture
 } from 'three';
-import { foldVertex, foldFragment, typeVertex, typeFragment } from './shaders';
+import { cameraVertex, cameraFragment, foldVertex, foldFragment, typeVertex, typeFragment } from './shaders';
 import { Letters } from './letters';
 import { Planes, type Action, type PlaneState, type Point } from './planes';
 import { Gestures } from './gestures';
@@ -17,12 +17,20 @@ export async function createSurface(
   cue: (at?: Point) => void = () => {}
 ) {
   const atlas = await new TextureLoader().loadAsync('/relief/ascii.png');
-  const renderer = new WebGLRenderer({ canvas, alpha: false, powerPreference: 'high-performance' });
+  const renderer = new WebGLRenderer({ canvas, alpha: true, powerPreference: 'high-performance' });
   const camera = new OrthographicCamera(-1,1,1,-1,0,2);
   const density = new WebGLRenderTarget(1,1,{ depthBuffer: false });
+  const ink = new WebGLRenderTarget(1,1,{ depthBuffer: false });
+  // All nested filters reuse this single GPU snapshot, independent of how
+  // many planes there are. No pixels are read back into JavaScript.
+  let snapshot = new FramebufferTexture(1,1);
+  const identity = new Vector2(1,1);
   const crop = new Vector2(1,1);
   const uniforms = {
     alphabet: { value: atlas },
+    wake: { value: new DataTexture() },
+    direct: { value: false },
+    pointSize: { value: 1.5 },
     source: { value: density.texture as Texture },
     grid: { value: new Vector2() },
     crop: { value: crop },
@@ -36,6 +44,10 @@ export async function createSurface(
       vertexShader, fragmentShader, uniforms, depthTest: false, depthWrite: false,
       transparent: true, blending: AdditiveBlending
     });
+  const raw = new Mesh(new PlaneGeometry(1,1), new ShaderMaterial({
+    uniforms, vertexShader:cameraVertex, fragmentShader:cameraFragment, depthWrite:false, depthTest:false
+  }));
+  raw.frustumCulled = false;
   const fold = new Points(new BufferGeometry(), makeMaterial(foldVertex,foldFragment));
   const type = new Mesh(new InstancedBufferGeometry(), makeMaterial(typeVertex,typeFragment));
   fold.frustumCulled = type.frustumCulled = false;
@@ -44,8 +56,10 @@ export async function createSurface(
   const gestures = new Gestures();
   let lastCue: Point | undefined;
   const filmUniforms = {
-    crop: uniforms.crop, live: uniforms.live, source: uniforms.source, extent: uniforms.extent,
-    wake: { value: new DataTexture() },
+    crop: { value:crop }, live: { value:false }, source: { value:density.texture as Texture },
+    extent: uniforms.extent, wake:uniforms.wake,
+    original: { value:density.texture as Texture }, originalCrop:{ value:crop },
+    hasVideo:{ value:false }, nested:{ value:false },
     origin: { value: new Vector2() }, bounds: { value: new Vector2() },
     tilt: { value: new Vector2() }, viewport: { value: new Vector2() },
     grabA: { value: new Vector2() }, grabB: { value: new Vector2() },
@@ -83,6 +97,11 @@ export async function createSurface(
     gestures.clear();
     planes.resize(width,height);
     filmUniforms.viewport.value.set(canvas.width,canvas.height);
+    ink.setSize(canvas.width,canvas.height);
+    snapshot.dispose();
+    snapshot = new FramebufferTexture(canvas.width,canvas.height);
+    snapshot.minFilter = snapshot.magFilter = LinearFilter;
+    uniforms.pointSize.value = pixels*(width<650 ? 1.75 : 2.12);
     focus.set(width/2,height/2);
     letters = new Letters(width,height);
     const { columns, rows } = letters;
@@ -170,9 +189,10 @@ export async function createSurface(
     if (down && down.start.distanceToSquared(next)>36) down.dragged=true;
     if (planes.holding(id)) {
       planes.move(id,next,performance.now());
+      if (planes.expanded && prior && down?.dragged) letters.sweep(prior,next);
     } else {
       const p = planes.pick(next);
-      canvas.style.cursor = p && !planes.expanded ? (planes.corner(p,next) ? 'nwse-resize' : 'grab') : 'crosshair';
+      canvas.style.cursor = p && !p.cover ? (planes.corner(p,next) ? 'nwse-resize' : 'grab') : 'crosshair';
       if (prior && prior.distanceToSquared(next) > .16) {
         letters.sweep(prior,next);
         moved();
@@ -206,6 +226,7 @@ export async function createSurface(
   }
   function key(key: string) {
     if (key==='p') return action('add');
+    if (key==='i') return action('nest');
     if (key==='f') return action('expand');
     if (key==='x') return action('close');
     if (key==='n') return action('next');
@@ -226,7 +247,7 @@ export async function createSurface(
   }
 
   let wakeStale = true;
-  function renderPlanes(now: number, dt: number, moving: boolean) {
+  function uploadWake(moving: boolean) {
     const u = filmUniforms, texture = u.wake.value;
     if (moving || wakeStale || dirty || texture.version===0) {
       // Reuse the same spring displacement field to disturb the image on
@@ -241,24 +262,56 @@ export async function createSurface(
       texture.needsUpdate = true;
       wakeStale = false;
     }
-    planes.advance(dt,reduced.matches);
+  }
+
+  function renderPlanes(now: number) {
+    const u = filmUniforms;
     const [a,b] = planes.handles();
     u.grabA.value.set(a?.x ?? -100,a?.y ?? -100);
     u.grabB.value.set(b?.x ?? -100,b?.y ?? -100);
-    u.tick.value = reduced.matches ? 0 : Math.floor(now/85)%4096;
+    u.tick.value = reduced.matches ? 0 : (now*.001)%4096;
+    const source = video || density.texture;
+    u.original.value = source;
+    u.hasVideo.value = !!video;
+    let inkIsBase = false;
     renderer.autoClear = false;
     for (const p of planes.layers) {
       const s = p.shown;
       const top = p===planes.top;
-      if (s.width<1 || s.height<1) continue;
+      if (!p.visible || s.width<.25 || s.height<.25) continue;
+      if (p.parent) renderer.copyFramebufferToTexture(snapshot);
+      const sample = p.parent ? snapshot : source;
+      const region = p.parent ? identity : crop;
+      if (p.filter===0) {
+        // ASCII still uses the original instanced spring simulation. Only
+        // rasterize it when requested, sharing the pass across root frames.
+        if (p.parent || !inkIsBase) {
+          uniforms.source.value = sample;
+          uniforms.crop.value = region;
+          uniforms.live.value = !!p.parent || !!video;
+          renderer.setRenderTarget(ink);
+          renderer.setClearColor(0x040506);
+          renderer.clear();
+          renderer.render(type,camera);
+          renderer.setRenderTarget(null);
+          uniforms.source.value = source;
+          uniforms.crop.value = crop;
+          uniforms.live.value = !!video;
+          inkIsBase = !p.parent;
+        }
+        u.source.value = ink.texture;
+      } else u.source.value = sample;
+      u.nested.value = !!p.parent;
+      u.crop.value = region;
+      u.live.value = !!p.parent || !!video;
       u.origin.value.set(s.x,s.y);
       u.bounds.value.set(s.width,s.height);
       u.turn.value = s.angle;
       u.tilt.value.set(p.speed.x,p.speed.y);
-      u.mode.value = p.filter;
+      u.mode.value = p.filter-1;
       u.selected.value = Number(top);
       u.held.value = Number(top && !!planes.held);
-      u.rim.value = top && planes.expanded ? 0 : p.born;
+      u.rim.value = p.cover ? 0 : p.born;
       film.material.uniformsNeedUpdate = true;
       renderer.render(film,camera);
     }
@@ -273,21 +326,30 @@ export async function createSurface(
     const dt = Math.min((now-previous)/1000,.045);
     previous = now;
     if (video) gestures.expire(planes,now);
-    const ready = video && !planes.held ? gestures.snapCue(now) : undefined;
+    const ring = video && !planes.held ? gestures.snapCue(now) : undefined;
+    const ready = ring && planes.pick(ring,0) ? ring : undefined;
     if (ready!==lastCue) { lastCue=ready; cue(ready); }
     const moving = letters.update(dt);
     if (moving) offsets.needsUpdate = true;
-    if (!video && (dirty || !reduced.matches)) {
+    if (!dirty && !video && reduced.matches && !moving && !planes.top) return;
+    planes.advance(dt,reduced.matches,now);
+    if (!video || planes.top) uploadWake(moving);
+    else if (moving) wakeStale=true;
+    if (!video) {
       if (!reduced.matches) uniforms.time.value += dt;
-      renderer.setRenderTarget(density);
-      renderer.setClearColor(0);
-      renderer.render(fold,camera);
-    } else if (!dirty && !video && !moving && !planes.top) return;
+      if (planes.top) {
+        uniforms.direct.value=false;
+        renderer.setRenderTarget(density);
+        renderer.setClearColor(0);
+        renderer.render(fold,camera);
+      }
+      uniforms.direct.value=true;
+      fold.material.uniformsNeedUpdate=true;
+    }
     renderer.setRenderTarget(null);
     renderer.setClearColor(0x040506);
-    renderer.render(type,camera);
-    if (planes.top) renderPlanes(now,dt,moving);
-    else if (moving) wakeStale = true;
+    renderer.render(video ? raw : fold,camera);
+    if (planes.top) renderPlanes(now);
     dirty = false;
   }
 
@@ -322,6 +384,10 @@ export async function createSurface(
       type.geometry.dispose();
       type.material.dispose();
       density.dispose();
+      ink.dispose();
+      snapshot.dispose();
+      raw.geometry.dispose();
+      raw.material.dispose();
       film.geometry.dispose();
       film.material.dispose();
       filmUniforms.wake.value.dispose();

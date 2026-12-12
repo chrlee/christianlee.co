@@ -2,7 +2,10 @@
 // Density accumulates where the surface folds back on itself.
 export const foldVertex = /* glsl */ `
   uniform float time;
-  uniform float portrait;
+  uniform float portrait, pointSize;
+  uniform sampler2D wake;
+  uniform vec2 extent;
+  uniform bool direct;
   varying float density;
   void main() {
     float u = position.x;
@@ -25,16 +28,25 @@ export const foldVertex = /* glsl */ `
     p += fray * vec2(.42 * seed, .105*sin(9.*x+t+seed*31.));
     p.y += .031*sin(9.*p.x+6.*d+t) + .023*cos(12.*p.y-2.*x-t);
     vec2 upright = vec2(-p.y*1.40 + .28*p.x, p.x*.83);
-    gl_Position = vec4(mix(p,upright,portrait),0.,1.);
-    gl_PointSize = 1.45;
+    vec2 uv = mix(p,upright,portrait);
+    if (direct) {
+      vec2 shift = texture2D(wake,uv*.5+.5).rg*255.-128.;
+      uv += shift * (1.6+.95*seed)/extent;
+    }
+    gl_Position = vec4(uv,0.,1.);
+    gl_PointSize = direct ? pointSize : 1.45;
     density = (.15 + .85*weight) * (.65 + .35*cos(3.*v+2.*x+t)) * (.86 + .42*d);
   }
 `;
 
 export const foldFragment = /* glsl */ `
+  uniform bool direct;
   varying float density;
   void main() {
-    gl_FragColor = vec4(vec3(.086*density),1.);
+    if (direct) {
+      float point = 1.-smoothstep(.08,.52,length(gl_PointCoord-.5));
+      gl_FragColor = vec4(vec3(.58,.65,.74)*density*point,1.);
+    } else gl_FragColor = vec4(vec3(.086*density),1.);
   }
 `;
 
@@ -108,4 +120,21 @@ export const typeFragment = /* glsl */ `
     float ink = texture2D(alphabet,st).r;
     gl_FragColor = vec4(color * ink,1.);
   }
+`;
+
+
+// The default live view only crops and mirrors the camera. There is no
+// conversion to grayscale or quantization until a filter is opened.
+export const cameraVertex = /* glsl */ `
+  varying vec2 coord;
+  uniform vec2 crop;
+  void main() {
+    coord = .5 + (uv-.5)*crop;
+    gl_Position = vec4(position.xy * 2.,0.,1.);
+  }
+`;
+export const cameraFragment = /* glsl */ `
+  uniform sampler2D source;
+  varying vec2 coord;
+  void main() { gl_FragColor = vec4(texture2D(source,coord).rgb,1.); }
 `;

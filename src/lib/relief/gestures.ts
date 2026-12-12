@@ -5,7 +5,7 @@ type Track = {
   token: number; palm: Point; last: number; target?: Point;
   grip?: 'pinch' | 'fist'; candidate?: 'pinch' | 'fist'; since: number;
   snap?: { gap: number; reach: number; contact: number; point: Point };
-  ignoreUntil?: number;
+  ignoreUntil?: number; fullTap?: number;
 };
 const distance = (a: Point,b: Point) => Math.hypot(a.x-b.x,a.y-b.y);
 const midpoint = (a:Point,b:Point) => ({ x:(a.x+b.x)/2, y:(a.y+b.y)/2 });
@@ -88,8 +88,7 @@ export class Gestures {
         const flick = middle>.54 && opening>.29 && opening*1000>elapsed*1.85;
         const strike = reach<.69 && curl>.28 && opening>.12 && curl*1000>elapsed*1.65;
         if ((flick || strike) && folded<4 && (index>.36 || strike)) {
-          planes.action('expand');
-          this.cooldown=now+680;
+          if (planes.snap(snap.point)) this.cooldown=now+680;
           t.ignoreUntil=now+100;
           t.candidate=undefined;
           for (const other of this.tracks) other.snap=undefined;
@@ -119,7 +118,11 @@ export class Gestures {
         : index<.315 && middle>.28 ? 'pinch' : undefined;
 
       if (t.grip && pose!==t.grip) {
+        const cycle = t.fullTap!==undefined && planes.expanded && planes.holding(t.token) &&
+          planes.top?.id===t.fullTap && now-t.since<550;
         planes.release(t.token,now);
+        if (cycle) planes.action('next');
+        t.fullTap=undefined;
         t.grip=t.target=t.candidate=undefined;
       }
       if (!pose) {
@@ -134,9 +137,10 @@ export class Gestures {
         if (now-t.since < (pose==='fist' ? 100 : 48)) continue;
         t.grip=pose;
         t.target=at;
-        if (planes.expanded) {
-          if (pose==='pinch' && now>this.cooldown-450) planes.action('next');
-        } else planes.grab(t.token,at,now,pose==='pinch');
+        const grabbed = planes.grab(t.token,at,now,pose==='pinch');
+        if (grabbed && planes.expanded && pose==='pinch' && now>this.cooldown-450) {
+          t.fullTap=planes.top?.id;
+        }
       } else if (planes.holding(t.token) && t.target) {
         const gap = distance(at,t.target);
         const ease = gap<Math.max(1.7,size*.019) ? 0 : Math.min(.97,.44+gap/size*2.2);
