@@ -37,10 +37,10 @@ export const filmFragment = /* glsl */ `
     return 1.-exp(-g*1.78);
   }
   // Each scan line rises according to the image along its original row.
-  vec3 raster(vec2 uv, float luma, float noise) {
+  vec3 raster(vec2 uv, float luma, float noise, float bend) {
     float pitch = clamp(min(extent.x,extent.y)/145.,3.55,6.25);
     vec2 across = vec2(-sin(turn),cos(turn))/extent;
-    float row = local.y/pitch;
+    float row = (local.y-bend)/pitch;
     float light = 0., haze = 0.;
     for (int i=-3; i<=3; i++) {
       float dy = float(i)-fract(row);
@@ -61,8 +61,8 @@ export const filmFragment = /* glsl */ `
            + mix(vec3(.5,.68,.89),vec3(.99,.99,.95),luma)*light + .036*noise;
   }
   // A warm, screened emulsion. The dots grow and merge in the highlights.
-  vec3 ember(float luma, float noise) {
-    vec2 q = mat2(.92,.392,-.392,.92)*local / clamp(min(extent.x,extent.y)/174.,2.9,5.2);
+  vec3 ember(float luma, float noise, vec2 warp) {
+    vec2 q = mat2(.92,.392,-.392,.92)*(local-warp) / clamp(min(extent.x,extent.y)/174.,2.9,5.2);
     float r = length(fract(q)-.5);
     float value = smoothstep(.045,.935,luma + .051*noise);
     float dotInk = 1.-smoothstep(.68*value-.068,.68*value+.068,r);
@@ -72,14 +72,35 @@ export const filmFragment = /* glsl */ `
     return color + vec3(.12,.09,.054)*noise + .065*pow(t,5.);
   }
   // Solarized monochrome film with a thin split in the silver contours.
-  vec3 silver(vec2 uv, float luma, float noise) {
-    vec2 d = vec2(1.65,1.15)/extent;
+  vec3 silver(vec2 uv, float luma, float noise, vec2 drag) {
+    vec2 d = (vec2(1.65,1.15) + .36*drag)/extent;
     float a = luminance(uv+d), b = luminance(uv-d);
     vec3 tone = vec3(a*.36+.64*luma,luma,b*.36+.64*luma);
     vec3 curve = .62*exp(-abs(tone-.34)*8.) + .84*exp(-abs(tone-.72)*15.);
     curve += vec3(.27,.32,.39)*smoothstep(.20,.49,tone)*(1.-smoothstep(.53,.88,tone));
     curve += .55*abs(b-a) + .115*noise;
     return vec3(.012,.015,.018)+vec3(.89,.93,1.)*curve;
+  }
+  // A monochrome analogue signal. Fine snow carries the image, while the
+  // horizontal sync slips by different amounts on neighboring strips.
+  vec3 television(vec2 uv, float energy, float slip, float speck) {
+    float scan = floor(local.y/1.65);
+    float pulse = grain(vec2(scan,tick));
+    float tear = (pulse-.5)*(.72+energy*38.) + slip;
+    vec2 axis = vec2(cos(turn),sin(turn))/extent;
+    vec2 pos = uv - tear*axis;
+    float signal = luminance(pos);
+    float ghost = sampleGray(pos+axis*(4.+9.*energy));
+    vec2 uvNoise = floor(vec2((local.x-tear)*.8,scan));
+    float coarse = grain(uvNoise+vec2(tick,31.*mod(tick,13.)));
+    float snow = .74*coarse+.26*(speck+.5);
+    float line = .82+.18*cos(3.80799*local.y);
+    float level = .89*signal+.11*ghost;
+    float white = smoothstep(.55,.92,level*.53+snow*.77);
+    float gray = .051 + level*.31 + white*.66 + (snow-.5)*(.31+.45*energy);
+    gray += (pulse-.5)*(.055+energy*.38);
+    gray *= line;
+    return vec3(.89,.95,1.)*gray + vec3(.03,.016,.008)*level;
   }
   float grip(vec2 p, vec2 point) {
     float d = length(p-point);
@@ -96,16 +117,49 @@ export const filmFragment = /* glsl */ `
       gl_FragColor = vec4(vec3(handles),max(shade,handles));
       return;
     }
+    // Bring the displacement back to roughly one screen pixel per pixel
+    // of letter travel. The average follows the palm, the detail the fingers.
+    vec2 dx = vec2(1.,0.)/vec2(textureSize(wake,0));
+    vec2 dy = vec2(0.,1.)/vec2(textureSize(wake,0));
     vec3 impulse = texture2D(wake,uv).rgb;
-    vec2 flow = (impulse.rg*255.-128.)*.35;
+    vec3 around = .25*(texture2D(wake,uv+dx).rgb+texture2D(wake,uv-dx).rgb
+                     +texture2D(wake,uv+dy).rgb+texture2D(wake,uv-dy).rgb);
+    vec3 brush = mix(impulse,around,.52);
+    vec2 flow = (brush.rg*255.-128.)*.94;
+    float energy = smoothstep(.005,.56,brush.b+.12*min(1.,length(flow)/18.));
+    float c = cos(turn), s = sin(turn);
+    vec2 drag = mat2(c,-s,s,c)*flow;
     vec2 displaced = uv - flow/extent;
     float noise = grain(floor(gl_FragCoord.xy)+tick)-.5;
     float luma = luminance(displaced);
     vec3 color;
-    if (mode<.5) color = raster(displaced,luma,noise);
-    else if (mode<1.5) color = ember(luma,noise);
-    else color = silver(displaced,luma,noise);
-    color += impulse.b * vec3(.15,.08,.035);
+    float cut = 0.;
+    // Strong sweeps briefly expose the moving letters (or the next sheet).
+    // Each material breaks along the same marks that form its image.
+    if (mode<.5) {
+      float bend = .61*drag.y+.15*drag.x+energy*5.;
+      color = raster(displaced,luma,noise,bend);
+      float strip = floor((local.y-bend)/4.);
+      cut = energy*smoothstep(.18,.74,grain(vec2(strip,33.)));
+      color += energy*vec3(.065,.10,.14);
+    } else if (mode<1.5) {
+      vec2 drift = .59*drag;
+      float ink = grain(floor((local-drift)/3.6));
+      float glow = energy*(1.-luma)*smoothstep(.42,.95,ink);
+      color = ember(luma+glow*.86,noise,drift);
+      cut = energy*(1.-smoothstep(.16,.61,ink));
+    } else if (mode<2.5) {
+      float ring = length(flow)*.38 + brush.b*7.;
+      color = silver(displaced,luma+.12*energy*sin(ring),noise,flow);
+      color += vec3(.45,.62,.74)*energy*pow(.5+.5*cos(ring),6.);
+      cut = energy*smoothstep(.1,.98,-cos(ring));
+    } else {
+      float strip = floor(local.y/4.8);
+      float band = grain(vec2(strip,mod(tick,64.)));
+      float slip = 1.6*drag.x + energy*78.*(band-.5);
+      color = television(displaced,energy,slip,noise);
+      cut = energy*smoothstep(.53,.83,band);
+    }
     float corner = 1.-smoothstep(9.5,11.,max(edge.x,edge.y));
     float keyline = 1.-smoothstep(.1,.92,abs(inside));
     float brackets = corner*(1.-smoothstep(.55,1.6,abs(inside-.68)));
@@ -113,6 +167,7 @@ export const filmFragment = /* glsl */ `
     float frame = max(keyline*(.23+.16*selected),brackets*(.38+.62*selected));
     color = mix(color,metal,frame*rim);
     color = mix(color,vec3(1.,.97,.9),handles);
-    gl_FragColor = vec4(color,max(smoothstep(-1.,-.1,inside),max(handles,frame*rim)));
+    float opacity = smoothstep(-1.,-.1,inside)*(1.-.88*cut);
+    gl_FragColor = vec4(color,max(opacity,max(handles,frame*rim)));
   }
 `;

@@ -6,12 +6,16 @@ import {
 } from 'three';
 import { foldVertex, foldFragment, typeVertex, typeFragment } from './shaders';
 import { Letters } from './letters';
-import { Planes, type Action, type PlaneState } from './planes';
+import { Planes, type Action, type PlaneState, type Point } from './planes';
 import { Gestures } from './gestures';
 import { filmVertex, filmFragment } from './film';
 import type { Hand } from './vision';
 
-export async function createSurface(canvas: HTMLCanvasElement, onMove: () => void, changed: (state: PlaneState) => void = () => {}) {
+export async function createSurface(
+  canvas: HTMLCanvasElement, onMove: () => void,
+  changed: (state: PlaneState) => void = () => {},
+  cue: (at?: Point) => void = () => {}
+) {
   const atlas = await new TextureLoader().loadAsync('/relief/ascii.png');
   const renderer = new WebGLRenderer({ canvas, alpha: false, powerPreference: 'high-performance' });
   const camera = new OrthographicCamera(-1,1,1,-1,0,2);
@@ -38,6 +42,7 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
 
   const planes = new Planes(changed);
   const gestures = new Gestures();
+  let lastCue: Point | undefined;
   const filmUniforms = {
     crop: uniforms.crop, live: uniforms.live, source: uniforms.source, extent: uniforms.extent,
     wake: { value: new DataTexture() },
@@ -220,9 +225,10 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
     moved();
   }
 
+  let wakeStale = true;
   function renderPlanes(now: number, dt: number, moving: boolean) {
     const u = filmUniforms, texture = u.wake.value;
-    if (moving || dirty || texture.version===0) {
+    if (moving || wakeStale || dirty || texture.version===0) {
       // Reuse the same spring displacement field to disturb the image on
       // each sheet, including when it has expanded over the entire frame.
       const data = texture.image.data as Uint8Array;
@@ -233,12 +239,13 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
         data[i+3] = 255;
       }
       texture.needsUpdate = true;
+      wakeStale = false;
     }
     planes.advance(dt,reduced.matches);
     const [a,b] = planes.handles();
     u.grabA.value.set(a?.x ?? -100,a?.y ?? -100);
     u.grabB.value.set(b?.x ?? -100,b?.y ?? -100);
-    u.tick.value = reduced.matches ? 0 : Math.floor(now/85);
+    u.tick.value = reduced.matches ? 0 : Math.floor(now/85)%4096;
     renderer.autoClear = false;
     for (const p of planes.layers) {
       const s = p.shown;
@@ -266,6 +273,8 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
     const dt = Math.min((now-previous)/1000,.045);
     previous = now;
     if (video) gestures.expire(planes,now);
+    const ready = video && !planes.held ? gestures.snapCue(now) : undefined;
+    if (ready!==lastCue) { lastCue=ready; cue(ready); }
     const moving = letters.update(dt);
     if (moving) offsets.needsUpdate = true;
     if (!video && (dirty || !reduced.matches)) {
@@ -278,6 +287,7 @@ export async function createSurface(canvas: HTMLCanvasElement, onMove: () => voi
     renderer.setClearColor(0x040506);
     renderer.render(type,camera);
     if (planes.top) renderPlanes(now,dt,moving);
+    else if (moving) wakeStale = true;
     dirty = false;
   }
 

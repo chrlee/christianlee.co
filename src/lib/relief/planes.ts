@@ -1,6 +1,6 @@
 export type Point = { x: number; y: number };
 export type PlaneState = { count: number; filter: number; full: boolean; held: number; id: number };
-export const filters = ['raster', 'ember', 'silver'] as const;
+export const filters = ['raster', 'ember', 'silver', 'static'] as const;
 export type Action = 'add' | 'next' | 'expand' | 'close';
 export type Pose = { x: number; y: number; width: number; height: number; angle: number };
 export type Plate = Pose & {

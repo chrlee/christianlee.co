@@ -4,7 +4,8 @@ import type { Planes, Point } from './planes';
 type Track = {
   token: number; palm: Point; last: number; target?: Point;
   grip?: 'pinch' | 'fist'; candidate?: 'pinch' | 'fist'; since: number;
-  contact?: number; pressed?: number;
+  snap?: { gap: number; reach: number; contact: number; point: Point };
+  ignoreUntil?: number;
 };
 const distance = (a: Point,b: Point) => Math.hypot(a.x-b.x,a.y-b.y);
 const midpoint = (a:Point,b:Point) => ({ x:(a.x+b.x)/2, y:(a.y+b.y)/2 });
@@ -16,9 +17,16 @@ export class Gestures {
   private serial = 0;
   private cooldown = 0;
 
+  snapCue(now: number) {
+    if (now<this.cooldown) return;
+    return this.tracks.find(t => t.snap && now-t.snap.contact<145)?.snap?.point;
+  }
+
   expire(planes: Planes, now: number) {
     this.tracks = this.tracks.filter(t => {
-      if (now-t.last < 185) return true;
+      // Keep a possible snap through a brief loss of the fingers, but do
+      // not change the release timeout for grabs.
+      if (now-t.last < (t.snap ? 285 : 185)) return true;
       planes.release(t.token,now);
       return false;
     });
@@ -66,23 +74,42 @@ export class Gestures {
       const visible = (p: Point) => p.x>=0 && p.x<=planes.width && p.y>=0 && p.y<=planes.height;
       const inReach = visible(pinch) || visible(palm);
 
-      // A visual snap is thumb-to-middle contact followed by rapid separation.
-      // No microphone. Exclude index pinches and clenched hands.
-      if (!t.grip && !planes.held && inReach && now>=this.cooldown && index>.49 && folded<3) {
-        if (middle<.34) {
-          t.pressed ??= now;
-          t.contact = now;
-        } else if (middle>.64 && t.contact!==undefined && now-t.contact<215 &&
-                   t.pressed!==undefined && now-t.pressed>=45) {
+      // The middle fingertip can disappear behind the thumb, then land
+      // inside the palm. Test for that release BEFORE classifying a fist.
+      const reach = distance(j[12],palm)/size;
+      const canSnap = !t.grip && !planes.held && inReach && now>=this.cooldown;
+      const snap = t.snap;
+      if (!canSnap || (snap && now-snap.contact>275)) {
+        t.snap=undefined;
+      } else if (snap) {
+        const opening = middle-snap.gap;
+        const curl = snap.reach-reach;
+        const elapsed = now-snap.contact;
+        const flick = middle>.54 && opening>.29 && opening*1000>elapsed*1.85;
+        const strike = reach<.69 && curl>.28 && opening>.12 && curl*1000>elapsed*1.65;
+        if ((flick || strike) && folded<4 && (index>.36 || strike)) {
           planes.action('expand');
-          this.cooldown=now+850;
-          t.contact=t.pressed=undefined;
+          this.cooldown=now+680;
+          t.ignoreUntil=now+100;
           t.candidate=undefined;
+          for (const other of this.tracks) other.snap=undefined;
           continue;
         }
+        if (index<.32 || folded===4) t.snap=undefined;
       }
-      if (t.contact!==undefined && (now-t.contact>215 || index<.4 || folded>=3)) {
-        t.contact=t.pressed=undefined;
+
+      // Arm on a single clear contact. At 30 fps the entire snap can
+      // happen between two samples. A close index pinch takes priority.
+      if (canSnap && middle<.42 && index>Math.max(.36,middle+.09) &&
+          reach>.56 && distance(j[8],palm)>.73*size && (folded<3 || middle<.27)) {
+        if (!t.snap || middle<t.snap.gap+.09) {
+          t.snap = { gap:Math.min(middle,t.snap?.gap ?? middle), reach,
+            contact:now, point:midpoint(j[4],j[12]) };
+        }
+      }
+      if (t.snap || now<(t.ignoreUntil ?? 0)) {
+        t.candidate=undefined;
+        continue;
       }
       // Closing and opening use different thresholds. The grip must survive
       // a second sample before creating anything, even if fingers cross.
@@ -97,7 +124,7 @@ export class Gestures {
       }
       if (!pose) {
         t.candidate=undefined;
-        if (t.contact===undefined) brushing.push(h.hand);
+        brushing.push(h.hand);
         continue;
       }
       const at = pose==='pinch' ? pinch : palm;

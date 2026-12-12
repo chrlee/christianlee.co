@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { startVision } from '$lib/relief/vision';
-  import { filters, type PlaneState, type Action } from '$lib/relief/planes';
+  import { filters, type PlaneState, type Point, type Action } from '$lib/relief/planes';
   import type { createSurface } from '$lib/relief/surface';
 
   let canvas: HTMLCanvasElement;
@@ -19,6 +19,7 @@
   let failure = '';
   let status = '';
   let noticeTimer: number;
+  let snapCue: Point | undefined;
   let plane: PlaneState = { count:0, filter:0, full:false, held:0, id:0 };
   $: byHand = camera === 'on' && tracking;
   $: hint = camera === 'on' && !tracking ? 'Starting hand tracking…'
@@ -136,7 +137,7 @@
       try {
         const { createSurface } = await import('$lib/relief/surface');
         if (disposed) return;
-        const next = await createSurface(canvas, () => interacted = true, nextPlane => plane = nextPlane);
+        const next = await createSurface(canvas, () => interacted = true, nextPlane => plane = nextPlane, at => snapCue = at);
         if (disposed) next.dispose();
         else surface = next;
       } catch {
@@ -171,6 +172,9 @@
   <canvas bind:this={canvas} on:pointerdown={() => showingHelp = false}
     aria-label="Relief. Move through the characters with the arrow keys. Press space to scatter them, P opens a filter plane. Press question mark for controls."></canvas>
 
+  {#if snapCue && camera === 'on'}
+    <span class="ready" aria-hidden="true" style:left={snapCue.x + 'px'} style:bottom={snapCue.y + 'px'}></span>
+  {/if}
   <button class="camera" class:running={camera === 'on'} on:click={toggleCamera}
     disabled={!surface || !!failure} aria-pressed={camera === 'on'}>
     <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -185,8 +189,8 @@
       <h2>relief</h2>
       <p>Wave to scatter the letters. Pinch thumb and index together in empty space to open a filter.</p>
       <p>Pinch or close your hand over a plane to move it. Pinch with both hands to resize and turn. Let go to leave it there.</p>
-      <p>For a snap, touch thumb to middle finger, then flick them apart. Repeat to restore. Pinch while expanded to switch filters.</p>
-      <p>Tap a plane to switch filters. Drag it to move, or drag a corner to resize and turn. A fourth plane replaces the oldest one behind the others.</p>
+      <p>Touch your thumb to your middle finger. A small ring means you’re ready. Snap or flick them apart. Repeat to restore. Pinch while expanded to switch filters.</p>
+      <p>Tap a plane to cycle through raster, ember, silver and static. Drag it to move, or drag a corner to resize and turn. A fourth plane replaces the oldest one behind the others.</p>
       <p class="note">P opens a plane, N changes its filter, F expands or restores it, and X closes it. Use [ and ] to resize, R to rotate, and arrow keys to brush.</p>
       <p class="note">Video stays on this device. Snaps use motion only.</p>
       <a href="/relief/vision/credits.txt" target="_blank" rel="noreferrer">credits</a>
@@ -221,8 +225,10 @@
             <path d="M2 7c7 0 7-4 10-4s3 4 10 4M2 12c7 0 7-4 10-4s3 4 10 4M2 17c7 0 7-4 10-4s3 4 10 4M2 22c7 0 7-4 10-4s3 4 10 4"/>
           {:else if plane.filter === 1}
             <path d="M5 5h.1M12 5h.1M19 5h.1M5 12h.1M12 12h.1M19 12h.1M5 19h.1M12 19h.1M19 19h.1" stroke-width="3.8" stroke="#ff8056"/>
-          {:else}
+          {:else if plane.filter === 2}
             <circle cx="12" cy="12" r="9"/><path d="M12 3a9 9 0 0 1 0 18Z" fill="currentColor"/>
+          {:else}
+            <path d="M2 4h4m5 0h8M6 8h6m4 0h6M2 12h11m5 0h2M3 16h2m4 0h7m3 0h3M5 20h6m3 0h5" stroke-width="2"/>
           {/if}
         </svg>
         {filters[plane.filter]}
@@ -281,6 +287,16 @@
     -webkit-tap-highlight-color: transparent;
   }
   svg { width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor; stroke-width: 1.55; stroke-linejoin: round; stroke-linecap: round; }
+  .ready {
+    position: absolute;
+    pointer-events: none;
+    width: 26px;
+    height: 26px;
+    transform: translate(-50%, 50%);
+    border: 1.5px solid #ffad75;
+    border-radius: 50%;
+    box-shadow: 0 0 0 1px #13080396, inset 0 0 0 1px #13080396;
+  }
   .camera {
     position: absolute;
     top: calc(clamp(18px, 2.6vh, 30px) + env(safe-area-inset-top) - 7px);
