@@ -45,7 +45,7 @@ export const foldFragment = /* glsl */ `
   void main() {
     if (direct) {
       float point = 1.-smoothstep(.08,.52,length(gl_PointCoord-.5));
-      gl_FragColor = vec4(vec3(.58,.65,.74)*density*point,1.);
+      gl_FragColor = vec4(vec3(.58,.65,.74)*density*point*.92,1.);
     } else gl_FragColor = vec4(vec3(.086*density),1.);
   }
 `;
