@@ -45,7 +45,7 @@ export function startVision(video: HTMLVideoElement, receiver: Receiver) {
   }
 
   try {
-    worker = new Worker('/relief/vision/worker.js?v=3', { name: 'hands' });
+    worker = new Worker('/artwork/vision/worker.js?v=3', { name: 'hands' });
     worker.onerror = fail;
     worker.onmessage = ({ data }) => {
       if (!active) return;

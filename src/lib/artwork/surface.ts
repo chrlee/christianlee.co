@@ -17,7 +17,7 @@ export async function createSurface(
   cue: (at?: Point) => void = () => {},
   guide: (pair?: [Point,Point]) => void = () => {}
 ) {
-  const atlas = await new TextureLoader().loadAsync('/relief/ascii.png');
+  const atlas = await new TextureLoader().loadAsync('/artwork/ascii.png');
   const renderer = new WebGLRenderer({ canvas, alpha: true, powerPreference: 'high-performance' });
   const camera = new OrthographicCamera(-1,1,1,-1,0,2);
   const density = new WebGLRenderTarget(1,1,{ depthBuffer: false });
@@ -382,17 +382,22 @@ export async function createSurface(
   canvas.addEventListener('pointercancel',release,options);
   canvas.addEventListener('lostpointercapture',release,options);
   canvas.addEventListener('wheel',wheel,{ ...options, passive:false });
-  document.addEventListener('visibilitychange', () => {
+  function cancelInput() {
     dirty = true;
+    for (const id of presses.keys()) {
+      if (canvas.hasPointerCapture(id)) canvas.releasePointerCapture(id);
+    }
+    canvas.style.cursor='crosshair';
     pointers.clear();
     presses.clear();
     gestures.clear();
     guide();
     planes.cancel();
-  },options);
+  }
+  document.addEventListener('visibilitychange',cancelInput,options);
   draw(performance.now());
   return {
-    setVideo, reframe, hands, key, action,
+    setVideo, reframe, hands, key, action, cancelInput,
     dispose() {
       events.abort();
       resize.disconnect();

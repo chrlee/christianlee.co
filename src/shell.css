@@ -16,24 +16,15 @@
   background: #0b0b0c;
   color: #ebe7df;
   font-family: NebulaSansLight, Helvetica, sans-serif;
+  --bottom: calc(clamp(.85rem, 2.8vh, 2rem) + env(safe-area-inset-bottom));
   --page-gutter: clamp(20px, 2.4vw, 36px);
 }
 body { margin: 0; min-height: 100svh; }
 body:has(.site:not(.in-work)) { overflow: hidden; }
 .site { isolation: isolate; min-height: 100svh; }
-#field {
-  position: fixed; inset: 0; z-index: -1;
-  overflow: hidden; touch-action: none;
-}
-#field canvas { display: block; width: 100%; height: 100%; pointer-events: none; }
-#field[inert] { pointer-events: none; opacity: .66; }
-#hint:empty { display: none; }
-#hint {
-  position: fixed; inset: 50% auto auto 50%; transform: translate(-50%,-50%);
-  text-align: center; pointer-events: none;
-}
 .site-name, .site-links { position: fixed; z-index: 2; }
 .site-name {
+  text-shadow: 0 1px 5px #000b, 0 0 16px #0006;
   top: calc(clamp(18px, 2.6vh, 30px) + env(safe-area-inset-top));
   left: calc(var(--page-gutter) + env(safe-area-inset-left));
 }
@@ -44,8 +35,9 @@ body:has(.site:not(.in-work)) { overflow: hidden; }
 .site-name a { color: #ebe7df; text-decoration: none; }
 .site-links {
   display: flex;
-  right: calc(10px + env(safe-area-inset-right));
-  bottom: calc(10px + env(safe-area-inset-bottom));
+  right: calc(var(--page-gutter) + env(safe-area-inset-right) - 12px);
+  bottom: var(--bottom);
+  filter: drop-shadow(0 1px 4px #000b);
 }
 .site-links a {
   display: grid; place-items: center; width: 44px; height: 44px;
@@ -54,7 +46,7 @@ body:has(.site:not(.in-work)) { overflow: hidden; }
 .site-links a:hover, .site-links a:focus-visible, .site-links .active { color: #f1ede6; }
 .site-links .active svg { fill: #e9e4db28; }
 :focus-visible { outline: 2px solid #ebcf9e; outline-offset: 3px; }
-#field:focus-visible, .site-links :focus-visible { outline-offset: -3px; }
+.site-links :focus-visible { outline-offset: -3px; }
 .work-content {
   width: min(100%, 67rem); margin-inline: auto;
   padding: calc(clamp(76px, 11vh, 140px) + env(safe-area-inset-top))
@@ -66,7 +58,6 @@ body:has(.site:not(.in-work)) { overflow: hidden; }
 .work-content p + p { margin-top: .8em; }
 .work-content a { color: inherit; text-underline-offset: .18em; }
 @media (prefers-reduced-motion: no-preference) {
-  #field { transition: opacity 240ms ease; }
   .work-content { animation: arrive 240ms ease-out both; }
   @keyframes arrive { from { opacity: 0; } to { opacity: 1; } }
 }
